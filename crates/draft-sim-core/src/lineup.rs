@@ -584,7 +584,26 @@ pub fn calibrate_waiver_ppg(
             // Average of top 2..=3 unrostered free agents for stability (or top 1 if only 1 exists).
             let k = free_agents.len().min(3);
             let sum: f32 = free_agents[..k].iter().sum();
-            sum / (k as f32)
+            let fa_mean = sum / (k as f32);
+
+            // Format-agnostic streaming pool-depth lift: when a position has a deep unrostered pool
+            // of viable starters (e.g. abundant 1-slot streaming positions), weekly matchup streaming
+            // outperforms a static FA#1-3 average. When scarce, viable_count is small so lift -> 0.
+            let fa_top = free_agents[0];
+            let viable_count = free_agents
+                .iter()
+                .filter(|&&v| v >= fa_top * 0.78)
+                .count() as f32;
+            let pool_ratio = (viable_count / (num_teams as f32)).min(2.0);
+            let stream_lift = if pool_ratio >= 0.75 {
+                let top_pos = all_pos_scores.first().copied().unwrap_or(fa_top);
+                let gap = (top_pos - fa_mean).max(0.0);
+                // Bounded streaming lift (at most 30% of the gap to #1, never exceeding #1 * 0.96)
+                (gap * 0.14 * (pool_ratio - 0.5).min(1.5)).min((top_pos * 0.96 - fa_mean).max(0.0))
+            } else {
+                0.0
+            };
+            fa_mean + stream_lift
         } else if let Some(&lowest_drafted) = all_pos_scores.last() {
             // Every player at this position was drafted: extrapolate a conservative positive floor.
             lowest_drafted * 0.75
@@ -601,8 +620,10 @@ pub fn calibrate_waiver_ppg(
 
 /// Deterministic CRN weekly player availability draw (`true` = active, `false` = OUT).
 ///
-/// Keyed strictly by `(seed, rollout_idx, draw_idx, week, player_id)` so evaluating any
-/// roster or candidate subset produces bit-identical injury realizations.
+/// Uses a correlated multi-week injury spell + season-ending IR process keyed strictly by
+/// `(seed, rollout_idx, draw_idx, player_id)` so evaluating any roster or candidate subset
+/// produces bit-identical injury realizations with realistic tail variance (`p10`/`p90`)
+/// while preserving the marginal weekly outage probability `injury_prob`.
 #[inline]
 pub fn sample_player_active(
     seed: u64,
@@ -623,12 +644,40 @@ pub fn sample_player_active(
     if p >= 1.0 {
         return false;
     }
+    let w_target = week.clamp(1, 18);
     let stream_a = CRN_INJURY_STREAM_TAG
         ^ ((rollout_idx as u64) << 24)
-        ^ ((draw_idx as u64) << 12)
-        ^ (week as u64);
+        ^ ((draw_idx as u64) << 12);
     let mut rng = Rng::from_seed_stream(seed, stream_a, player_id as u64);
-    rng.next_f32() >= p
+
+    // 1. Season-ending IR spell (~40% of expected missed weeks, onset uniform across W1..W17)
+    // E[missed fraction | IR] = 9/17 ~= 0.5294, so p_ir = (0.40 * p) / 0.5294 ~= 0.755 * p
+    let p_ir = (0.755 * p).min(0.65);
+    if rng.next_f32() < p_ir {
+        let ir_week = 1 + ((rng.next_f32() * 17.0) as u8).min(16);
+        if w_target >= ir_week {
+            return false;
+        }
+    }
+
+    // 2. Remaining ~60% of missed weeks via a 2-state Markov spell (mean duration ~2.85 weeks)
+    let p_markov = (0.60 * p).clamp(0.0, 0.95);
+    let recovery = 0.35f32;
+    let onset = (p_markov * recovery / (1.0 - p_markov).max(0.05)).clamp(0.0, 0.95);
+    let mut injured = rng.next_f32() < p_markov;
+    for w in 1..=w_target {
+        if w > 1 {
+            let u = rng.next_f32();
+            if injured {
+                if u < recovery {
+                    injured = false;
+                }
+            } else if u < onset {
+                injured = true;
+            }
+        }
+    }
+    !injured
 }
 
 /// Identify the healthy baseline starting lineup `S ⊆ R`, bench players `R \ S`,
@@ -827,8 +876,10 @@ pub fn evaluate_roster_season(
     let (healthy_starters, bench, starter_threshold) =
         partition_healthy_starters(roster, &players.lineup, &config.roster_slots, waiver);
 
-    // Compute UpsideResidual strictly over bench players (zero double-counting with starters).
+    // Compute UpsideResidual over bench players with concave diminishing returns per position
+    // (zero double-counting with starters, and prevents linear bloat from stacking 5+ bench tickets).
     let mut raw_upside = 0.0f32;
+    let mut bench_upside_by_pos: [Vec<f32>; NUM_POSITIONS] = Default::default();
     for &pid in &bench {
         let idx = pid as usize;
         if idx >= n_players {
@@ -851,7 +902,16 @@ pub fn evaluate_roster_season(
             .map(sanitize_non_neg)
             .unwrap_or(0.0);
         let gain = (ceil - starter_threshold[pos]).max(0.0);
-        raw_upside += prob * gain;
+        let ev = prob * gain;
+        if ev > 0.0 {
+            bench_upside_by_pos[pos].push(ev);
+        }
+    }
+    for list in &mut bench_upside_by_pos {
+        list.sort_unstable_by(|a, b| b.total_cmp(a));
+        for (rank, &ev) in list.iter().enumerate() {
+            raw_upside += ev / (1.0 + rank as f32);
+        }
     }
     let upside_residual = sanitize_finite(sanitize_non_neg(config.lambda_bpa) * raw_upside);
 

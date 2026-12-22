@@ -398,25 +398,38 @@ fn score_truth_marginal_value(
 
     // Bye/injury bench coverage value scales naturally with how many starters this position
     // fills (zero hardcoded positional rules) and diminishes with existing bench depth.
+    // Only credited when not already filling an empty starter slot.
     let waiver = waiver_ppg[pos];
     let above_waiver = (ppg - waiver).max(0.0);
     let exposure = (thresholds.starters_at_pos[pos] as f32).max(1.0);
     let depth_discount = 1.0 / (1.0 + thresholds.bench_at_pos[pos] as f32);
-    let bench_depth_val = 0.08 * exposure * depth_discount * above_waiver;
-
-    // Coupled handcuff value when starter is injured.
-    let sid = compiled.starter_id[p];
-    let cuff_val = if sid >= 0 && (sid as usize) < compiled.num_players {
-        let inj = compiled.injury_prob[sid as usize].clamp(0.0, 0.5);
-        let cont_thresh = if thresh.is_finite() { thresh } else { waiver };
-        0.5 * inj * (compiled.contingent_ppg[p] - cont_thresh).max(0.0)
+    let bench_depth_val = if starter_gain <= 0.0 {
+        0.08 * exposure * depth_discount * above_waiver
     } else {
         0.0
     };
 
-    // Breakout ceiling upside residual.
-    let upside_thresh = if thresh.is_finite() { thresh } else { waiver };
+    // Coupled handcuff value when starter is injured (aligned with weekly EV weight).
+    let sid = compiled.starter_id[p];
+    let cuff_val = if sid >= 0 && (sid as usize) < compiled.num_players {
+        let inj = compiled.injury_prob[sid as usize].clamp(0.0, 1.0);
+        let cont_thresh = if thresh.is_finite() { thresh } else { waiver };
+        0.18 * inj * (compiled.contingent_ppg[p] - cont_thresh).max(0.0)
+    } else {
+        0.0
+    };
+
+    // Breakout ceiling upside residual (smooth across starter/bench boundary).
+    let upside_thresh = if starter_gain > 0.0 {
+        ppg
+    } else if thresh.is_finite() {
+        thresh
+    } else {
+        waiver
+    };
+    let upside_scale = if starter_gain > 0.0 { 0.35 } else { 1.0 };
     let upside_val = lambda_bpa.max(0.0)
+        * upside_scale
         * compiled.breakout_prob[p].clamp(0.0, 1.0)
         * (compiled.ceiling_ppg[p] - upside_thresh).max(0.0);
 
@@ -434,7 +447,85 @@ pub fn pick_user_truth_player(
     lambda_bpa: f32,
     exclude_player: Option<u16>,
 ) -> Option<u16> {
-    let thresholds = compute_lineup_thresholds(user_roster, compiled, slots, waiver_ppg);
+    let mut thresholds = compute_lineup_thresholds(user_roster, compiled, slots, waiver_ppg);
+
+    // Format-agnostic scarcity-aware future baseline:
+    // When we still have spare rounds beyond unfilled strict slots, an unfilled strict slot
+    // does NOT drop all the way to `waiver_ppg[pos]` on the next turn — it only drops to the
+    // expected still-available player at `pos` on a later turn. This prevents myopic mid-round
+    // reaches for flat-curve positions (e.g. K/DST in shallow/standard rooms) while keeping
+    // steep-cliff positions (elite RB/WR/TE/Superflex QB) urgent.
+    let total_rounds = (slots.qb
+        + slots.rb
+        + slots.wr
+        + slots.te
+        + slots.flex
+        + slots.superflex
+        + slots.k
+        + slots.dst
+        + slots.bench) as usize;
+    let strict_counts: [u8; NUM_POSITIONS] = [
+        slots.qb,
+        slots.rb,
+        slots.wr,
+        slots.te,
+        slots.k,
+        slots.dst,
+    ];
+    let unfilled_strict_total: usize = (0..NUM_POSITIONS)
+        .map(|pos| (strict_counts[pos] as usize).saturating_sub(thresholds.starters_at_pos[pos] as usize))
+        .sum();
+    let rounds_left_after_pick = total_rounds.saturating_sub(user_roster.len() + 1);
+
+    if rounds_left_after_pick > unfilled_strict_total {
+        // Collect top-6 available PPGs per position (stack-allocated, zero heap allocs).
+        let mut top_ppg = [[0.0f32; 6]; NUM_POSITIONS];
+        let mut top_len = [0usize; NUM_POSITIONS];
+        for p in available.iter_available(compiled.num_players) {
+            if exclude_player == Some(p as u16) {
+                continue;
+            }
+            let pos = compiled.pos_id[p] as usize;
+            if pos >= NUM_POSITIONS {
+                continue;
+            }
+            let ppg = compiled.base_ppg[p].max(0.0);
+            let len = top_len[pos];
+            if len < 6 {
+                top_ppg[pos][len] = ppg;
+                top_len[pos] = len + 1;
+                let mut i = len;
+                while i > 0 && top_ppg[pos][i] > top_ppg[pos][i - 1] {
+                    top_ppg[pos].swap(i, i - 1);
+                    i -= 1;
+                }
+            } else if ppg > top_ppg[pos][5] {
+                top_ppg[pos][5] = ppg;
+                let mut i = 5;
+                while i > 0 && top_ppg[pos][i] > top_ppg[pos][i - 1] {
+                    top_ppg[pos].swap(i, i - 1);
+                    i -= 1;
+                }
+            }
+        }
+
+        for pos in 0..NUM_POSITIONS {
+            let strict = strict_counts[pos];
+            if strict > 0 && thresholds.starters_at_pos[pos] < strict && top_len[pos] >= 2 {
+                // Expected next-turn available player at this position (deeper lookahead when more rounds remain)
+                let lookahead_idx = if rounds_left_after_pick >= unfilled_strict_total + 4 {
+                    (top_len[pos] - 1).min(4)
+                } else {
+                    (top_len[pos] - 1).min(2)
+                };
+                let future_baseline = top_ppg[pos][lookahead_idx] * 0.96;
+                if future_baseline > thresholds.eff_threshold[pos] {
+                    thresholds.eff_threshold[pos] = future_baseline;
+                }
+            }
+        }
+    }
+
     let mut best_pid: Option<u16> = None;
     let mut best_val = f32::NEG_INFINITY;
 
@@ -575,13 +666,18 @@ pub fn prune_root_candidates(
         push_unique(&mut selected, pid);
     }
 
-    // 2. Round-robin top 3-4 per draftable position, skipping positions whose best available
-    // player has negligible marginal value compared to the board leader (unless late in draft).
-    let mut pos_order: Vec<usize> = (0..NUM_POSITIONS)
-        .filter(|&pos| !by_pos[pos].is_empty())
-        .collect();
-    pos_order.sort_unstable_by(|&a, &b| by_pos[b][0].1.total_cmp(&by_pos[a][0].1));
+    // 2. Top market rankers (reserved BEFORE depth fill so falling stars are never starved).
+    let mut by_market = all_available.clone();
+    by_market.sort_unstable_by(|a, b| a.2.total_cmp(&b.2).then_with(|| a.0.cmp(&b.0)));
+    for &(pid, _, _) in by_market.iter().take(3) {
+        if selected.len() >= target_limit {
+            break;
+        }
+        push_unique(&mut selected, pid);
+    }
 
+    // 3. Round-robin top 3-4 per qualifying draftable position, filtering positions BEFORE the
+    // depth loop so a low-value position never leaks depth 1..3 players while skipping its leader.
     let best_overall_val = all_available.first().map(|x| x.1).unwrap_or(0.0).max(0.0);
     let rounds_remaining = board.total_rounds.saturating_sub(board.turn_info.current_round as usize);
     let min_pos_leader_val = if rounds_remaining <= 3 {
@@ -590,27 +686,27 @@ pub fn prune_root_candidates(
         best_overall_val * 0.30
     };
 
+    let mut pos_order: Vec<usize> = (0..NUM_POSITIONS)
+        .filter(|&pos| {
+            by_pos[pos]
+                .first()
+                .map(|&(_, v)| v > 0.0 && v >= min_pos_leader_val)
+                .unwrap_or(false)
+        })
+        .collect();
+    pos_order.sort_unstable_by(|&a, &b| by_pos[b][0].1.total_cmp(&by_pos[a][0].1));
+
     for depth in 0..4 {
         for &pos in &pos_order {
             if selected.len() >= target_limit {
                 break;
             }
             if let Some(&(pid, val)) = by_pos[pos].get(depth) {
-                if val > 0.0 && (depth > 0 || val >= min_pos_leader_val) {
+                if val > 0.0 {
                     push_unique(&mut selected, pid);
                 }
             }
         }
-    }
-
-    // 3. Top market rankers (ensuring host/ADP favorites are represented even if Truth fades them).
-    let mut by_market = all_available.clone();
-    by_market.sort_unstable_by(|a, b| a.2.total_cmp(&b.2).then_with(|| a.0.cmp(&b.0)));
-    for &(pid, _, _) in by_market.iter().take(4) {
-        if selected.len() >= target_limit {
-            break;
-        }
-        push_unique(&mut selected, pid);
     }
 
     // 4. Fill remaining slots up to target_limit by fast Truth value.

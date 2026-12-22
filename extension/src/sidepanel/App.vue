@@ -67,6 +67,7 @@ const {
 } = useDraftCockpit();
 
 const setupOpen = ref(false);
+const activeTab = ref<'draft' | 'replay'>('draft');
 
 onMounted(() => {
   void init();
@@ -109,6 +110,26 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
       @open-setup="setupOpen = true"
       @select-catalog="selectCatalog"
     />
+
+    <nav class="mode-tabs" aria-label="Workspace View">
+      <button
+        type="button"
+        class="mode-tab"
+        :class="{ 'mode-tab--active': activeTab === 'draft' }"
+        @click="activeTab = 'draft'"
+      >
+        Live Draft
+      </button>
+      <button
+        type="button"
+        class="mode-tab"
+        :class="{ 'mode-tab--active': activeTab === 'replay' }"
+        @click="activeTab = 'replay'"
+      >
+        Replay Lab
+        <span v-if="replaySession?.active" class="mode-tab-dot" aria-hidden="true" />
+      </button>
+    </nav>
 
     <div v-if="errorBanner" class="error-banner" role="alert">
       <span class="error-text">{{ errorBanner }}</span>
@@ -158,18 +179,8 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
       </button>
     </div>
 
-    <RecommendationList
-      :recommendations="evaluation?.recommendations ?? []"
-      :is-evaluating="isEvaluating"
-      @mark-drafted="markDrafted"
-    />
-
-    <NextTurnWatchlist
-      :watchlist="evaluation?.nextTurnWatchlist ?? []"
-      @mark-drafted="markDrafted"
-    />
-
     <ReplayBar
+      v-if="activeTab === 'replay'"
       :session="replaySession"
       :actual-user-pick="actualUserPick"
       :backtest-grade="backtestGrade"
@@ -191,7 +202,20 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
       @clear-replay="clearReplay"
     />
 
+    <RecommendationList
+      :recommendations="evaluation?.recommendations ?? []"
+      :is-evaluating="isEvaluating"
+      @mark-drafted="markDrafted"
+    />
+
+    <NextTurnWatchlist
+      v-if="activeTab === 'draft'"
+      :watchlist="evaluation?.nextTurnWatchlist ?? []"
+      @mark-drafted="markDrafted"
+    />
+
     <ManualControls
+      v-if="activeTab === 'draft'"
       :available-players="availablePlayers"
       :can-undo="canUndo"
       :total-picks="totalPicks"
@@ -236,6 +260,50 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
 </template>
 
 <style scoped>
+.mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-md, 8px);
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.mode-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.mode-tab:hover {
+  color: #e2e8f0;
+}
+
+.mode-tab--active {
+  background: rgba(56, 189, 248, 0.16);
+  color: #f8fafc;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+.mode-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #34d399;
+}
+
 .error-banner {
   display: flex;
   align-items: flex-start;

@@ -33,6 +33,7 @@ export interface ReplaySession {
   sourceLabel: string;
   entries: ReplayPickEntry[];
   cursorIndex: number;
+  seed?: number;
   substitutions: Array<{
     pickNo: number;
     originalName: string;
@@ -1245,12 +1246,12 @@ export function stepReplayOnePick(
         return pl ? pl.consensus_adp : 9999;
       };
 
-      // 1. Check ALL passed earlier historical user picks (immediately after 1 pick) sorted by best host rank
+      // 1. Check ALL passed or displaced earlier non-keeper historical picks (user OR opponent!)
+      //    so a star displaced by an earlier substitution (e.g. Olave/Nico) is scooped immediately.
       let fallenPassedPick: ReplayPickEntry | null = null;
       let bestPassedRank = Infinity;
       for (const prev of session.entries) {
         if (
-          prev.teamSlot === draftState.userSlot &&
           !prev.isKeeper &&
           prev.playerId !== null &&
           !draftedIds.has(prev.playerId) &&
@@ -1264,20 +1265,59 @@ export function stepReplayOnePick(
         }
       }
 
-      // 2. Also check if ANY top available player on ESPN's board has fallen 5+ spots past their rank
-      //    and is 5+ spots higher than the opponent's original historical pick (prevents Olave/Nico drops).
+      // 2. Also check if ANY top available player on ESPN's board has fallen 4+ spots past their rank
+      //    and is ahead of the opponent's original historical pick.
       const bestAvail = findHighestRankedAvailable(draftState, catalog, draftedIds);
       const bestAvailRank = bestAvail ? getHostRank(bestAvail.id) : 9999;
       const origRank = getHostRank(entry.playerId);
       const isStealFallenStar =
         bestAvail !== null &&
-        bestAvailRank + 5 <= entry.pickNo &&
-        bestAvailRank + 5 <= origRank;
+        bestAvailRank + 4 <= entry.pickNo &&
+        bestAvailRank + 3 <= origRank;
 
-      if (isSniped || fallenPassedPick !== null || isStealFallenStar) {
+      // 3. Smart stochastic board reaction once the user has diverged from the historical draft:
+      //    opponents react dynamically to the changed board with controlled seeded randomness
+      //    + positional saturation (never hoarding early QB2/TE2/K/DST), making each sim realistic.
+      const hasDiverged = session.substitutions.length > 0 || draftState.picks.some(
+        (p) => p.teamSlot === draftState.userSlot && !p.isKeeper &&
+          session.entries.some((e) => e.pickNo === p.pickNo && e.playerId !== p.playerId)
+      );
+      const hashU = (seedNum: number): number => {
+        let x = (seedNum ^ 0x9e3779b9) >>> 0;
+        x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+        x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+        return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+      };
+      const simSeed = (session.seed ?? 20260815) & 0xfffffff;
+      const roll = hashU(simSeed ^ Math.imul(entry.pickNo, 2654435761));
+      const triggerStochasticPivot =
+        hasDiverged && !isSniped && fallenPassedPick === null && !isStealFallenStar && roll < 0.28;
+
+      if (isSniped || fallenPassedPick !== null || isStealFallenStar || triggerStochasticPivot) {
         let substitute: PlayerRecord | null = null;
         if (fallenPassedPick !== null && fallenPassedPick.playerId !== null) {
           substitute = catalog.players.find((p) => p.id === fallenPassedPick!.playerId) ?? bestAvail;
+        } else if (triggerStochasticPivot) {
+          // Pick smartly among top 4 available skill/need players with positional saturation
+          const oppPosCounts = [0, 0, 0, 0, 0, 0];
+          for (const p of draftState.picks) {
+            if (p.teamSlot !== entry.teamSlot || p.playerId === null) continue;
+            const pl = catalog.players.find((c) => c.id === p.playerId);
+            if (pl && pl.pos_id >= 0 && pl.pos_id < 6) oppPosCounts[pl.pos_id] += 1;
+          }
+          const pool: Array<{ player: PlayerRecord; score: number }> = [];
+          for (const pl of catalog.players) {
+            if (draftedIds.has(pl.id)) continue;
+            // Skip K/DST before Round 12 unless late
+            if ((pl.pos_id === 4 || pl.pos_id === 5) && entry.round < 12) continue;
+            // Avoid 2nd QB/TE before Round 9
+            if ((pl.pos_id === 0 || pl.pos_id === 3) && oppPosCounts[pl.pos_id] >= 1 && entry.round < 9) continue;
+            const rank = getHostRank(pl.id);
+            const jitter = (hashU(simSeed ^ (entry.pickNo * 131 + pl.id * 17)) - 0.5) * 6.0;
+            pool.push({ player: pl, score: rank + jitter });
+          }
+          pool.sort((a, b) => a.score - b.score);
+          substitute = pool[0]?.player ?? bestAvail;
         } else {
           substitute = bestAvail;
         }

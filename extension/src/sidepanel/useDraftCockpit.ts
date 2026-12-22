@@ -1244,13 +1244,24 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     errorBanner.value = null;
 
     try {
-      // Switch to counterfactual mode so sniped/passed opponent picks auto-substitute cleanly
+      // Switch to counterfactual mode with a fresh seed so each Fast Sim has realistic opponent variance
+      const currentSession = replaySession.value;
+      const isRestart = currentSession.cursorIndex >= currentSession.entries.length;
+      if (isRestart) {
+        draftState.value = {
+          ...draftState.value,
+          picks: [],
+        };
+      }
       replaySession.value = {
-        ...replaySession.value,
+        ...currentSession,
         mode: 'counterfactual',
+        seed: Date.now(),
+        cursorIndex: isRestart ? 0 : currentSession.cursorIndex,
+        substitutions: isRestart ? [] : currentSession.substitutions,
       };
 
-      const maxSteps = replaySession.value.entries.length + 5;
+      const maxSteps = currentSession.entries.length + 5;
       for (let iter = 0; iter < maxSteps; iter++) {
         if (isDisposed || !replaySession.value || !replaySession.value.active || !catalog.value) {
           break;
