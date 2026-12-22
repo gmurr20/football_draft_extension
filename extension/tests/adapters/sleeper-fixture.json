@@ -1,0 +1,264 @@
+{
+  "draftMeta": {
+    "draft_id": "112233445566778899",
+    "league_id": "998877665544332211",
+    "type": "snake",
+    "status": "drafting",
+    "sport": "nfl",
+    "season": "2026",
+    "settings": {
+      "teams": 12,
+      "rounds": 16,
+      "reversal_round": 0,
+      "slots_qb": 1,
+      "slots_rb": 2,
+      "slots_wr": 2,
+      "slots_te": 1,
+      "slots_flex": 1,
+      "slots_k": 1,
+      "slots_def": 1,
+      "slots_bn": 7
+    },
+    "draft_order": {
+      "user_anon_01": 1,
+      "user_anon_02": 2,
+      "user_anon_03": 3,
+      "user_anon_04": 4,
+      "user_anon_05": 5,
+      "user_anon_06": 6,
+      "user_anon_07": 7,
+      "user_anon_08": 8,
+      "user_anon_09": 9,
+      "user_anon_10": 10,
+      "user_anon_11": 11,
+      "user_anon_12": 12
+    },
+    "slot_to_roster_id": {
+      "1": 1,
+      "2": 2,
+      "3": 3,
+      "4": 4,
+      "5": 5,
+      "6": 6,
+      "7": 7,
+      "8": 8,
+      "9": 9,
+      "10": 10,
+      "11": 11,
+      "12": 12
+    },
+    "metadata": {
+      "name": "Anonymized 12-Team PPR Mock",
+      "scoring_type": "ppr"
+    }
+  },
+  "leagueMeta": {
+    "league_id": "998877665544332211",
+    "name": "Anonymized 12-Team PPR League",
+    "season": "2026",
+    "total_rosters": 12,
+    "roster_positions": [
+      "QB",
+      "RB",
+      "RB",
+      "WR",
+      "WR",
+      "TE",
+      "FLEX",
+      "K",
+      "DEF",
+      "BN",
+      "BN",
+      "BN",
+      "BN",
+      "BN",
+      "BN",
+      "BN"
+    ],
+    "scoring_settings": {
+      "pass_yd": 0.04,
+      "pass_td": 4.0,
+      "pass_int": -2.0,
+      "rush_yd": 0.1,
+      "rush_td": 6.0,
+      "rec": 1.0,
+      "rec_yd": 0.1,
+      "rec_td": 6.0,
+      "bonus_rec_rb": 0.0,
+      "bonus_rec_wr": 0.0,
+      "bonus_rec_te": 0.5,
+      "fum_lost": -2.0,
+      "pass_2pt": 2.0,
+      "fgm_0_19": 3.0,
+      "fgm_20_29": 3.0,
+      "fgm_30_39": 3.0,
+      "fgm_40_49": 4.0,
+      "fgm_50p": 5.0,
+      "xpm": 1.0
+    }
+  },
+  "picks": [
+    {
+      "pick_no": 1,
+      "round": 1,
+      "draft_slot": 1,
+      "roster_id": 1,
+      "picked_by": "user_anon_01",
+      "player_id": "slp_1000",
+      "is_keeper": false,
+      "metadata": {
+        "first_name": "Ja'Marr",
+        "last_name": "Chase",
+        "position": "WR",
+        "team": "CIN"
+      }
+    },
+    {
+      "pick_no": 2,
+      "round": 1,
+      "draft_slot": 2,
+      "roster_id": 2,
+      "picked_by": "user_anon_02",
+      "player_id": "slp_1001",
+      "is_keeper": false,
+      "metadata": {
+        "first_name": "Bijan",
+        "last_name": "Robinson",
+        "position": "RB",
+        "team": "ATL"
+      }
+    },
+    {
+      "pick_no": 3,
+      "round": 1,
+      "draft_slot": 3,
+      "roster_id": 3,
+      "picked_by": "user_anon_03",
+      "player_id": "9900014",
+      "is_keeper": true,
+      "metadata": {
+        "first_name": "Brian",
+        "last_name": "Thomas",
+        "position": "WR",
+        "team": "JAC"
+      }
+    },
+    {
+      "pick_no": 4,
+      "round": 1,
+      "draft_slot": 4,
+      "roster_id": 4,
+      "picked_by": "user_anon_04",
+      "player_id": "9900006",
+      "is_keeper": false,
+      "metadata": {
+        "first_name": "Puka",
+        "last_name": "Nacua",
+        "position": "WR",
+        "team": "LA"
+      }
+    },
+    {
+      "pick_no": 5,
+      "round": 1,
+      "draft_slot": 5,
+      "roster_id": 5,
+      "picked_by": "user_anon_05",
+      "player_id": "9900008",
+      "is_keeper": false,
+      "metadata": null
+    },
+    {
+      "pick_no": 6,
+      "round": 1,
+      "draft_slot": 6,
+      "roster_id": 6,
+      "picked_by": "user_anon_06",
+      "player_id": "DEN",
+      "is_keeper": false,
+      "metadata": {
+        "first_name": "Denver",
+        "last_name": "Broncos",
+        "position": "DEF",
+        "team": "DEN"
+      }
+    },
+    {
+      "pick_no": 7,
+      "round": 1,
+      "draft_slot": 7,
+      "roster_id": 7,
+      "picked_by": "user_anon_07",
+      "player_id": "9999999",
+      "is_keeper": false,
+      "metadata": {
+        "first_name": "Unlisted",
+        "last_name": "Rookie",
+        "position": "WR",
+        "team": "NYJ"
+      }
+    }
+  ],
+  "playersDict": {
+    "9900008": {
+      "player_id": "9900008",
+      "first_name": "Amon-Ra",
+      "last_name": "St. Brown",
+      "full_name": "Amon-Ra St. Brown",
+      "position": "WR",
+      "fantasy_positions": ["WR"],
+      "team": "DET",
+      "age": 26,
+      "weight": "202",
+      "height": "72",
+      "college": "USC",
+      "injury_status": null,
+      "injury_notes": null,
+      "search_full_name": "amonrastbrown",
+      "fantasy_data_id": 22587,
+      "rotoworld_id": 15987,
+      "metadata": {
+        "channel_id": "111222333"
+      }
+    },
+    "9900014": {
+      "player_id": "9900014",
+      "first_name": "Brian",
+      "last_name": "Thomas Jr.",
+      "full_name": "Brian Thomas Jr.",
+      "position": "WR",
+      "fantasy_positions": ["WR"],
+      "team": "JAC",
+      "age": 23,
+      "college": "LSU",
+      "search_full_name": "brianthomasjr"
+    },
+    "DEN": {
+      "player_id": "DEN",
+      "first_name": "Denver",
+      "last_name": "Broncos",
+      "full_name": "Denver Broncos",
+      "position": "DEF",
+      "fantasy_positions": ["DEF"],
+      "team": "DEN"
+    },
+    "idp_lb_001": {
+      "player_id": "idp_lb_001",
+      "first_name": "Roquan",
+      "last_name": "Smith",
+      "full_name": "Roquan Smith",
+      "position": "LB",
+      "fantasy_positions": ["LB"],
+      "team": "BAL"
+    },
+    "ol_ot_002": {
+      "player_id": "ol_ot_002",
+      "first_name": "Penei",
+      "last_name": "Sewell",
+      "full_name": "Penei Sewell",
+      "position": "OT",
+      "fantasy_positions": null,
+      "team": "DET"
+    }
+  }
+}
