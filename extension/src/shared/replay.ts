@@ -1232,6 +1232,11 @@ export function stepReplayOnePick(
     const isSniped = entry.playerId !== null && draftedIds.has(entry.playerId);
 
     if (isOpponentPick && !entry.isKeeper) {
+      const byId = new Map<number, PlayerRecord>();
+      for (const p of catalog.players) {
+        byId.set(p.id, p);
+      }
+
       // Build fast host-rank map (1-indexed) from hostBoardOrder or consensus_adp
       const hostRankOf = new Map<number, number>();
       for (let i = 0; i < draftState.hostBoardOrder.length; i++) {
@@ -1242,46 +1247,147 @@ export function stepReplayOnePick(
         if (pid === null) return 9999;
         const r = hostRankOf.get(pid);
         if (r !== undefined) return r;
-        const pl = catalog.players.find((p) => p.id === pid);
+        const pl = byId.get(pid);
         return pl ? pl.consensus_adp : 9999;
       };
 
-      // 1. Check ALL passed or displaced earlier non-keeper historical picks (user OR opponent!)
-      //    so a star displaced by an earlier substitution (e.g. Olave/Nico) is scooped immediately.
-      let fallenPassedPick: ReplayPickEntry | null = null;
-      let bestPassedRank = Infinity;
+      // Identify keepers locked in future picks (pickNo > entry.pickNo) so we can compute
+      // each available player's effective board rank in the live non-keeper pool.
+      const futureKeeperIds = new Set<number>();
+      for (const e of session.entries) {
+        if (e.isKeeper && e.playerId !== null && e.pickNo > entry.pickNo) {
+          futureKeeperIds.add(e.playerId);
+        }
+      }
+      const effectiveRankOf = new Map<number, number>();
+      let effRank = 0;
+      for (let i = 0; i < draftState.hostBoardOrder.length; i++) {
+        const pid = draftState.hostBoardOrder[i];
+        if (effectiveRankOf.has(pid)) continue;
+        if (!futureKeeperIds.has(pid)) {
+          effRank += 1;
+          effectiveRankOf.set(pid, effRank);
+        } else {
+          effectiveRankOf.set(pid, i + 1);
+        }
+      }
+      const getEffectiveRank = (pid: number | null): number => {
+        if (pid === null) return 9999;
+        const r = effectiveRankOf.get(pid);
+        return r !== undefined ? r : getHostRank(pid);
+      };
+
+      // Track this opponent's current roster (drafted picks + all their locked keepers)
+      const oppPlayerIds = new Set<number>();
+      for (const p of draftState.picks) {
+        if (p.teamSlot === entry.teamSlot && p.playerId !== null) {
+          oppPlayerIds.add(p.playerId);
+        }
+      }
+      for (const k of league.keepers) {
+        if (k.team_slot === entry.teamSlot && k.player_id !== null && k.player_id !== undefined) {
+          oppPlayerIds.add(k.player_id);
+        }
+      }
+      const oppPosCounts = [0, 0, 0, 0, 0, 0];
+      for (const pid of oppPlayerIds) {
+        const pl = byId.get(pid);
+        if (pl && pl.pos_id >= 0 && pl.pos_id < 6) {
+          oppPosCounts[pl.pos_id] += 1;
+        }
+      }
+
+      // Compute strict starter needs & remaining non-keeper picks for this opponent
+      const slots = league.roster_slots;
+      const strictNeeds = [
+        Math.max(0, slots.qb - oppPosCounts[0]),
+        Math.max(0, slots.rb - oppPosCounts[1]),
+        Math.max(0, slots.wr - oppPosCounts[2]),
+        Math.max(0, slots.te - oppPosCounts[3]),
+        Math.max(0, slots.k - oppPosCounts[4]),
+        Math.max(0, slots.dst - oppPosCounts[5]),
+      ];
+      const totalStrictNeeds =
+        strictNeeds[0] +
+        strictNeeds[1] +
+        strictNeeds[2] +
+        strictNeeds[3] +
+        strictNeeds[4] +
+        strictNeeds[5];
+
+      const totalRosterSpots =
+        slots.qb +
+        slots.rb +
+        slots.wr +
+        slots.te +
+        slots.flex +
+        slots.superflex +
+        slots.k +
+        slots.dst +
+        slots.bench;
+      const totalDraftRounds = Math.max(
+        totalRosterSpots,
+        Math.ceil(session.entries.length / Math.max(1, league.num_teams))
+      );
+      let futureKeepersForTeam = 0;
+      for (const k of league.keepers) {
+        if (k.team_slot === entry.teamSlot && k.round > entry.round) {
+          futureKeepersForTeam += 1;
+        }
+      }
+      const remainingFreePicks = Math.max(
+        1,
+        totalDraftRounds - entry.round + 1 - futureKeepersForTeam
+      );
+      const mustFillStrictStarter = totalStrictNeeds >= remainingFreePicks;
+
+      const qbStarterCap = Math.max(1, slots.qb + slots.superflex);
+      const teStarterCap = Math.max(1, slots.te);
+      const kCap = slots.k > 0 ? slots.k : 0;
+      const dstCap = slots.dst > 0 ? slots.dst : 0;
+
+      const isPosAllowed = (posId: number): boolean => {
+        if (posId < 0 || posId >= 6) return false;
+        if (mustFillStrictStarter) {
+          return strictNeeds[posId] > 0;
+        }
+        // Never draft positions with 0 roster slots (e.g. K/DST in no-K/DST leagues)
+        if (posId === 4 && kCap === 0) return false;
+        if (posId === 5 && dstCap === 0) return false;
+        if (posId === 0 && slots.qb === 0 && slots.superflex === 0) return false;
+        if (posId === 3 && slots.te === 0 && slots.flex === 0) return false;
+        // Avoid K/DST before Round 13
+        if ((posId === 4 || posId === 5) && entry.round < 13) return false;
+        // Never draft 2nd K or 2nd DST (beyond starter slots)
+        if (posId === 4 && oppPosCounts[4] >= kCap) return false;
+        if (posId === 5 && oppPosCounts[5] >= dstCap) return false;
+        // Avoid QB2/TE2 before Round 10
+        if (posId === 0 && oppPosCounts[0] >= qbStarterCap && entry.round < 10) return false;
+        if (posId === 3 && oppPosCounts[3] >= teStarterCap && entry.round < 10) return false;
+        // Cap backup QBs/TEs so opponents never hoard 3+ QBs or 3+ TEs
+        if (posId === 0 && oppPosCounts[0] >= qbStarterCap + 1) return false;
+        if (posId === 3 && oppPosCounts[3] >= teStarterCap + 1) return false;
+        return true;
+      };
+
+      const origPlayer = entry.playerId !== null ? byId.get(entry.playerId) ?? null : null;
+      const historicalViolatesGuardrail =
+        origPlayer !== null && !isPosAllowed(origPlayer.pos_id);
+
+      // Build map of earlier non-keeper historical pickNos for displaced-player detection
+      const earlierHistPickNo = new Map<number, number>();
       for (const prev of session.entries) {
         if (
           !prev.isKeeper &&
           prev.playerId !== null &&
-          !draftedIds.has(prev.playerId) &&
-          entry.pickNo >= prev.pickNo + 1
+          prev.pickNo < entry.pickNo &&
+          !earlierHistPickNo.has(prev.playerId)
         ) {
-          const r = getHostRank(prev.playerId);
-          if (r < bestPassedRank) {
-            bestPassedRank = r;
-            fallenPassedPick = prev;
-          }
+          earlierHistPickNo.set(prev.playerId, prev.pickNo);
         }
       }
 
-      // 2. Also check if ANY top available player on ESPN's board has fallen 4+ spots past their rank
-      //    and is ahead of the opponent's original historical pick.
-      const bestAvail = findHighestRankedAvailable(draftState, catalog, draftedIds);
-      const bestAvailRank = bestAvail ? getHostRank(bestAvail.id) : 9999;
-      const origRank = getHostRank(entry.playerId);
-      const isStealFallenStar =
-        bestAvail !== null &&
-        bestAvailRank + 4 <= entry.pickNo &&
-        bestAvailRank + 3 <= origRank;
-
-      // 3. Smart stochastic board reaction once the user has diverged from the historical draft:
-      //    opponents react dynamically to the changed board with controlled seeded randomness
-      //    + positional saturation (never hoarding early QB2/TE2/K/DST), making each sim realistic.
-      const hasDiverged = session.substitutions.length > 0 || draftState.picks.some(
-        (p) => p.teamSlot === draftState.userSlot && !p.isKeeper &&
-          session.entries.some((e) => e.pickNo === p.pickNo && e.playerId !== p.playerId)
-      );
+      // Seeded deterministic PRNG helper
       const hashU = (seedNum: number): number => {
         let x = (seedNum ^ 0x9e3779b9) >>> 0;
         x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
@@ -1289,38 +1395,100 @@ export function stepReplayOnePick(
         return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
       };
       const simSeed = (session.seed ?? 20260815) & 0xfffffff;
+
+      // 1. Detect ANY fallen/displaced top-60 player (by ESPN rank) who is roster-legal for this opponent.
+      //    Prevents any top-60 star from falling >4 spots past their effective ESPN rank or historical pick,
+      //    and guarantees top-35 ESPN non-keepers are scooped before Round 3 ends.
+      let fallenCandidates: Array<{ player: PlayerRecord; urgency: number; rank: number }> = [];
+      if (!mustFillStrictStarter) {
+        for (const pl of catalog.players) {
+          if (draftedIds.has(pl.id)) continue;
+          if (!isPosAllowed(pl.pos_id)) continue;
+          const hostRank = getHostRank(pl.id);
+          if (hostRank > 60) continue;
+          const effRank = getEffectiveRank(pl.id);
+          const prevPick = earlierHistPickNo.get(pl.id);
+          const displacedEarlier = prevPick !== undefined && entry.pickNo >= prevPick + 1;
+          const overdueByRank = effRank + 4 <= entry.pickNo;
+          const overdueTop35EndR3 = hostRank <= 35 && entry.pickNo >= 27 && effRank <= entry.pickNo;
+          if (displacedEarlier || overdueByRank || overdueTop35EndR3) {
+            const jitter =
+              session.seed !== undefined
+                ? (hashU(simSeed ^ Math.imul(entry.pickNo, 131) ^ Math.imul(pl.id, 17)) - 0.5) * 1.2
+                : 0;
+            fallenCandidates.push({
+              player: pl,
+              urgency: effRank + jitter,
+              rank: hostRank,
+            });
+          }
+        }
+        fallenCandidates.sort((a, b) => a.urgency - b.urgency || a.rank - b.rank || a.player.id - b.player.id);
+      }
+
+      // 2. Check if the draft has diverged from history (user deviated or earlier substitution occurred)
+      const hasDiverged =
+        session.substitutions.length > 0 ||
+        draftState.picks.some(
+          (p) =>
+            p.teamSlot === draftState.userSlot &&
+            !p.isKeeper &&
+            session.entries.some((e) => e.pickNo === p.pickNo && e.playerId !== p.playerId)
+        );
       const roll = hashU(simSeed ^ Math.imul(entry.pickNo, 2654435761));
       const triggerStochasticPivot =
-        hasDiverged && !isSniped && fallenPassedPick === null && !isStealFallenStar && roll < 0.28;
+        hasDiverged &&
+        !isSniped &&
+        !mustFillStrictStarter &&
+        !historicalViolatesGuardrail &&
+        fallenCandidates.length === 0 &&
+        roll < 0.30;
 
-      if (isSniped || fallenPassedPick !== null || isStealFallenStar || triggerStochasticPivot) {
+      if (
+        isSniped ||
+        mustFillStrictStarter ||
+        historicalViolatesGuardrail ||
+        fallenCandidates.length > 0 ||
+        triggerStochasticPivot
+      ) {
         let substitute: PlayerRecord | null = null;
-        if (fallenPassedPick !== null && fallenPassedPick.playerId !== null) {
-          substitute = catalog.players.find((p) => p.id === fallenPassedPick!.playerId) ?? bestAvail;
-        } else if (triggerStochasticPivot) {
-          // Pick smartly among top 4 available skill/need players with positional saturation
-          const oppPosCounts = [0, 0, 0, 0, 0, 0];
-          for (const p of draftState.picks) {
-            if (p.teamSlot !== entry.teamSlot || p.playerId === null) continue;
-            const pl = catalog.players.find((c) => c.id === p.playerId);
-            if (pl && pl.pos_id >= 0 && pl.pos_id < 6) oppPosCounts[pl.pos_id] += 1;
-          }
-          const pool: Array<{ player: PlayerRecord; score: number }> = [];
-          for (const pl of catalog.players) {
-            if (draftedIds.has(pl.id)) continue;
-            // Skip K/DST before Round 12 unless late
-            if ((pl.pos_id === 4 || pl.pos_id === 5) && entry.round < 12) continue;
-            // Avoid 2nd QB/TE before Round 9
-            if ((pl.pos_id === 0 || pl.pos_id === 3) && oppPosCounts[pl.pos_id] >= 1 && entry.round < 9) continue;
-            const rank = getHostRank(pl.id);
-            const jitter = (hashU(simSeed ^ (entry.pickNo * 131 + pl.id * 17)) - 0.5) * 6.0;
-            pool.push({ player: pl, score: rank + jitter });
-          }
-          pool.sort((a, b) => a.score - b.score);
-          substitute = pool[0]?.player ?? bestAvail;
+        if (fallenCandidates.length > 0) {
+          substitute = fallenCandidates[0].player;
         } else {
-          substitute = bestAvail;
+          // Score all roster-legal available players with realistic positional need + controlled seeded jitter
+          const scorePool = (enforceGuardrails: boolean): PlayerRecord | null => {
+            const pool: Array<{ player: PlayerRecord; score: number }> = [];
+            for (const pl of catalog.players) {
+              if (draftedIds.has(pl.id)) continue;
+              if (enforceGuardrails && !isPosAllowed(pl.pos_id)) continue;
+              const effRank = getEffectiveRank(pl.id);
+              let needAdj = 0;
+              if (strictNeeds[pl.pos_id] > 0) {
+                if (pl.pos_id === 1 || pl.pos_id === 2) {
+                  needAdj = entry.round <= 6 ? -3.0 : -4.0;
+                } else if (pl.pos_id === 0 || pl.pos_id === 3) {
+                  needAdj = entry.round >= 10 ? -8.0 : entry.round >= 6 ? -3.0 : -1.0;
+                } else if (pl.pos_id === 4 || pl.pos_id === 5) {
+                  needAdj = entry.round >= 14 ? -12.0 : -4.0;
+                }
+              } else if ((pl.pos_id === 1 || pl.pos_id === 2) && oppPosCounts[pl.pos_id] >= 5) {
+                needAdj = 4.0;
+              }
+              const jitterSpread = mustFillStrictStarter ? 2.0 : session.seed !== undefined ? 6.5 : 0.0;
+              const jitter =
+                jitterSpread > 0
+                  ? (hashU(simSeed ^ Math.imul(entry.pickNo, 131) ^ Math.imul(pl.id, 2654435761)) - 0.5) *
+                    jitterSpread
+                  : 0;
+              pool.push({ player: pl, score: effRank + needAdj + jitter });
+            }
+            pool.sort((a, b) => a.score - b.score || a.player.id - b.player.id);
+            return pool[0]?.player ?? null;
+          };
+
+          substitute = scorePool(true) ?? scorePool(false) ?? findHighestRankedAvailable(draftState, catalog, draftedIds);
         }
+
         const subId = substitute ? substitute.id : null;
         const subName = substitute ? substitute.name : 'Unmatched (Auto)';
 
@@ -1332,14 +1500,16 @@ export function stepReplayOnePick(
           isKeeper: entry.isKeeper,
         });
 
-        nextSubstitutions = [
-          ...session.substitutions,
-          {
-            pickNo: entry.pickNo,
-            originalName: entry.playerName,
-            substitutedName: subName,
-          },
-        ];
+        if (subId !== entry.playerId) {
+          nextSubstitutions = [
+            ...session.substitutions,
+            {
+              pickNo: entry.pickNo,
+              originalName: entry.playerName,
+              substitutedName: subName,
+            },
+          ];
+        }
 
         appliedPick = {
           ...entry,

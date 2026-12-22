@@ -762,7 +762,14 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
       }
 
       // 2b. Auto-load baked-in 2026 ESPN Preseason PPR Top 300 as default hostBoardOrder
-      if (draftState.value.hostBoardOrder.length === 0 && catalog.value) {
+      //     (also refresh if stored hostBoardOrder contains any player ID not present in the active catalog)
+      const catalogPlayerIds = catalog.value
+        ? new Set(catalog.value.players.map((p) => p.id))
+        : null;
+      const hasInvalidHostIds =
+        catalogPlayerIds !== null &&
+        draftState.value.hostBoardOrder.some((id) => !catalogPlayerIds.has(id));
+      if ((draftState.value.hostBoardOrder.length === 0 || hasInvalidHostIds) && catalog.value) {
         try {
           const espnUrl = resolveBundledDataUrl('data/espn-2026-ppr-rankings.json');
           const espnResp = await fetch(espnUrl);
@@ -1410,18 +1417,23 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
       simConfig.value = syncSeatWeightsLength(simConfig.value, proAmLeague.num_teams);
       initializedKey = '';
 
-      // Preserve baked-in ESPN 2026 hostBoardOrder while resetting picks & setting Greg FC Slot 2 (index 1)
-      let hostOrder = draftState.value.hostBoardOrder;
-      if (hostOrder.length === 0) {
-        try {
-          const espnResp = await fetch(resolveBundledDataUrl('data/espn-2026-ppr-rankings.json'));
-          if (espnResp.ok) {
-            const espnPayload = (await espnResp.json()) as { rankings?: Array<{ name: string }> };
-            hostOrder = parseEspnHostRankings(JSON.stringify(espnPayload.rankings ?? []), catalog.value);
+      // Always re-parse bundled ESPN 2026 rankings against the active catalog so hostBoardOrder IDs
+      // are never stale after a catalog update or chrome.storage.local restore.
+      let hostOrder: number[] = [];
+      try {
+        const espnResp = await fetch(resolveBundledDataUrl('data/espn-2026-ppr-rankings.json'));
+        if (espnResp.ok) {
+          const espnPayload = (await espnResp.json()) as { rankings?: Array<{ name: string }> };
+          const list = espnPayload.rankings ?? [];
+          if (list.length > 0) {
+            hostOrder = parseEspnHostRankings(JSON.stringify(list), catalog.value);
           }
-        } catch {
-          // ignore
         }
+      } catch {
+        // Non-fatal fallback if bundled rankings are unavailable
+      }
+      if (hostOrder.length === 0) {
+        hostOrder = draftState.value.hostBoardOrder;
       }
 
       draftState.value = {
