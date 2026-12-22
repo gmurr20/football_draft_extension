@@ -77,6 +77,19 @@ export async function readLocal<T>(key: string): Promise<T | null> {
   return null;
 }
 
+export function coerceArray<T>(value: unknown): T[] {
+  if (Array.isArray(value)) {
+    return value as T[];
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, T>)
+      .filter(([k]) => /^\d+$/.test(k))
+      .sort(([a], [b]) => Number(a) - Number(b));
+    return entries.map(([, v]) => v);
+  }
+  return [];
+}
+
 export async function writeLocal<T>(key: string, value: T): Promise<void> {
   const serialized = JSON.stringify(value);
   const serializedBytes = new TextEncoder().encode(serialized).byteLength;
@@ -87,7 +100,10 @@ export async function writeLocal<T>(key: string, value: T): Promise<void> {
   }
 
   if (hasChromeStorageLocal()) {
-    await chrome.storage.local.set({ [key]: value });
+    // Strip Vue 3 reactive Proxies before Chrome IPC structured serialization;
+    // passing a Proxy-wrapped array directly to chrome.storage.local.set turns it into `{}`.
+    const plainValue = JSON.parse(serialized) as T;
+    await chrome.storage.local.set({ [key]: plainValue });
     return;
   }
 

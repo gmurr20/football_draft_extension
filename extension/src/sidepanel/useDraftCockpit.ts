@@ -38,6 +38,7 @@ import {
 } from '../shared/replay';
 import {
   STORAGE_KEYS,
+  coerceArray,
   loadActiveCatalogId,
   loadDraftState,
   loadLeagueFormat,
@@ -107,20 +108,41 @@ export interface UseDraftCockpitOptions {
 export const DEFAULT_CATALOG_ID = 'bundled-default';
 
 function cloneLeague(league: LeagueFormat): LeagueFormat {
+  const weekWeights = coerceArray<number>(league.week_weights);
+  const keepers = coerceArray<LeagueFormat['keepers'][number]>(league.keepers);
   return {
     ...league,
-    week_weights: [...league.week_weights],
+    week_weights: weekWeights.length > 0 ? [...weekWeights] : Array.from({ length: Math.max(1, league.num_weeks || 17) }, () => 1.0),
     roster_slots: { ...league.roster_slots },
     scoring: { ...league.scoring },
-    keepers: league.keepers.map((k) => ({ ...k })),
+    keepers: keepers.map((k) => ({ ...k })),
+  };
+}
+
+function cloneDraftState(state: DraftState): DraftState {
+  const picks = coerceArray<DraftState['picks'][number]>(state.picks);
+  const hostBoardOrder = coerceArray<number>(state.hostBoardOrder);
+  return {
+    draftId: typeof state.draftId === 'string' && state.draftId ? state.draftId : 'manual-draft',
+    userSlot: typeof state.userSlot === 'number' && Number.isFinite(state.userSlot) ? state.userSlot : 0,
+    picks: picks.map((p) => ({ ...p })),
+    hostBoardOrder: [...hostBoardOrder],
   };
 }
 
 function cloneSimConfig(cfg: SimConfig): SimConfig {
+  const seatWeights = coerceArray<number>(cfg.seatEspnWeights);
+  const waiverOverrideRaw = cfg.waiverPpgOverride
+    ? coerceArray<number>(cfg.waiverPpgOverride)
+    : null;
+  const waiverOverride =
+    waiverOverrideRaw && waiverOverrideRaw.length === 6
+      ? (waiverOverrideRaw as [number, number, number, number, number, number])
+      : null;
   return {
     ...cfg,
-    seatEspnWeights: [...cfg.seatEspnWeights],
-    waiverPpgOverride: cfg.waiverPpgOverride ? [...cfg.waiverPpgOverride] : null,
+    seatEspnWeights: [...seatWeights],
+    waiverPpgOverride: waiverOverride,
   };
 }
 
@@ -387,7 +409,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
 
     const stateChange = changes[STORAGE_KEYS.DRAFT_STATE];
     if (stateChange?.newValue && typeof stateChange.newValue === 'object') {
-      const incoming = stateChange.newValue as DraftState;
+      const incoming = cloneDraftState(stateChange.newValue as DraftState);
       if (JSON.stringify(incoming) !== JSON.stringify(draftState.value)) {
         draftState.value = incoming;
         needsEval = true;
@@ -396,9 +418,12 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
 
     const simChange = changes[STORAGE_KEYS.SIM_CONFIG];
     if (simChange?.newValue && typeof simChange.newValue === 'object') {
-      const incoming = simChange.newValue as SimConfig;
+      const incoming = syncSeatWeightsLength(
+        cloneSimConfig(simChange.newValue as SimConfig),
+        league.value.num_teams
+      );
       if (JSON.stringify(incoming) !== JSON.stringify(simConfig.value)) {
-        simConfig.value = cloneSimConfig(incoming);
+        simConfig.value = incoming;
         needsEval = true;
       }
     }
@@ -624,7 +649,10 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
       }
 
       if (storedDraft) {
-        draftState.value = storedDraft;
+        draftState.value = cloneDraftState(storedDraft);
+        if (!Array.isArray(storedDraft.picks) || !Array.isArray(storedDraft.hostBoardOrder)) {
+          void saveDraftState(draftState.value);
+        }
       } else {
         draftState.value = createInitialDraftState(
           'manual-draft',
@@ -634,6 +662,9 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
 
       if (storedSim) {
         simConfig.value = syncSeatWeightsLength(cloneSimConfig(storedSim), league.value.num_teams);
+        if (!Array.isArray(storedSim.seatEspnWeights)) {
+          void saveSimConfig(simConfig.value);
+        }
       } else {
         simConfig.value = createDefaultSimConfig(league.value.num_teams);
       }
