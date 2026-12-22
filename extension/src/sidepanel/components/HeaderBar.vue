@@ -82,6 +82,13 @@ const nextTurnLabel = computed(() => {
   return `Next: #${props.nextUserPickNo} (in ${n} ${unit})`;
 });
 
+const brandIconUrl = computed(() => {
+  if (typeof chrome !== 'undefined' && typeof chrome.runtime?.getURL === 'function') {
+    return chrome.runtime.getURL('icons/icon-48.png');
+  }
+  return '/icons/icon-48.png';
+});
+
 function onCatalogChange(event: Event): void {
   const target = event.target as HTMLSelectElement | null;
   if (target && target.value) {
@@ -94,6 +101,13 @@ function onCatalogChange(event: Event): void {
   <header class="header-bar" :class="{ 'is-clock': props.onTheClock }">
     <div class="header-top">
       <div class="status-pills">
+        <img
+          :src="brandIconUrl"
+          alt="Draft Copilot"
+          class="brand-logo"
+          width="20"
+          height="20"
+        />
         <span class="pill platform-pill" :class="`plat-${props.platform}`">
           {{ platformText }}
         </span>
@@ -216,6 +230,14 @@ function onCatalogChange(event: Event): void {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+}
+
+.brand-logo {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  object-fit: contain;
 }
 
 .pill {
