@@ -1231,28 +1231,56 @@ export function stepReplayOnePick(
     const isSniped = entry.playerId !== null && draftedIds.has(entry.playerId);
 
     if (isOpponentPick && !entry.isKeeper) {
-      // Check if the user passed on an earlier historical user pick (e.g. Nico Collins at #23)
-      // that would realistically be scooped by an opponent within ~3 picks instead of falling rounds.
+      // Build fast host-rank map (1-indexed) from hostBoardOrder or consensus_adp
+      const hostRankOf = new Map<number, number>();
+      for (let i = 0; i < draftState.hostBoardOrder.length; i++) {
+        const pid = draftState.hostBoardOrder[i];
+        if (!hostRankOf.has(pid)) hostRankOf.set(pid, i + 1);
+      }
+      const getHostRank = (pid: number | null): number => {
+        if (pid === null) return 9999;
+        const r = hostRankOf.get(pid);
+        if (r !== undefined) return r;
+        const pl = catalog.players.find((p) => p.id === pid);
+        return pl ? pl.consensus_adp : 9999;
+      };
+
+      // 1. Check ALL passed earlier historical user picks (immediately after 1 pick) sorted by best host rank
       let fallenPassedPick: ReplayPickEntry | null = null;
+      let bestPassedRank = Infinity;
       for (const prev of session.entries) {
         if (
           prev.teamSlot === draftState.userSlot &&
           !prev.isKeeper &&
           prev.playerId !== null &&
           !draftedIds.has(prev.playerId) &&
-          entry.pickNo >= prev.pickNo + 3
+          entry.pickNo >= prev.pickNo + 1
         ) {
-          fallenPassedPick = prev;
-          break;
+          const r = getHostRank(prev.playerId);
+          if (r < bestPassedRank) {
+            bestPassedRank = r;
+            fallenPassedPick = prev;
+          }
         }
       }
 
-      if (isSniped || fallenPassedPick !== null) {
-        const substitute =
-          fallenPassedPick !== null && fallenPassedPick.playerId !== null
-            ? catalog.players.find((p) => p.id === fallenPassedPick!.playerId) ??
-              findHighestRankedAvailable(draftState, catalog, draftedIds)
-            : findHighestRankedAvailable(draftState, catalog, draftedIds);
+      // 2. Also check if ANY top available player on ESPN's board has fallen 5+ spots past their rank
+      //    and is 5+ spots higher than the opponent's original historical pick (prevents Olave/Nico drops).
+      const bestAvail = findHighestRankedAvailable(draftState, catalog, draftedIds);
+      const bestAvailRank = bestAvail ? getHostRank(bestAvail.id) : 9999;
+      const origRank = getHostRank(entry.playerId);
+      const isStealFallenStar =
+        bestAvail !== null &&
+        bestAvailRank + 5 <= entry.pickNo &&
+        bestAvailRank + 5 <= origRank;
+
+      if (isSniped || fallenPassedPick !== null || isStealFallenStar) {
+        let substitute: PlayerRecord | null = null;
+        if (fallenPassedPick !== null && fallenPassedPick.playerId !== null) {
+          substitute = catalog.players.find((p) => p.id === fallenPassedPick!.playerId) ?? bestAvail;
+        } else {
+          substitute = bestAvail;
+        }
         const subId = substitute ? substitute.id : null;
         const subName = substitute ? substitute.name : 'Unmatched (Auto)';
 
@@ -1412,6 +1440,35 @@ export function jumpReplayToUserTurn(
 // 4. Backtest Grader (Replay/Copilot Roster vs Actual Historical Roster)
 // ---------------------------------------------------------------------------
 
+function normalizeActualNameKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/['.]/g, '')
+    .replace(/-/g, ' ')
+    .replace(/\b(jr|sr|ii|iii|iv|v)\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export interface ActualPlayerSeasonStat {
+  name: string;
+  pos: string;
+  team: string;
+  games: number;
+  pprPts: number;
+  pprPpg: number;
+}
+
+export interface ActualSeasonResults {
+  season: number;
+  weeksPlayed: number;
+  source: string;
+  players: Record<string, ActualPlayerSeasonStat>;
+}
+
+export const BACKTEST_START_EFFICIENCY = 0.90;
+export const BACKTEST_WAIVER_BOOST_PER_WEEK = 3.5;
+
 export interface BacktestRosterPick {
   round: number;
   pickNo: number;
@@ -1420,12 +1477,19 @@ export interface BacktestRosterPick {
   team: string;
   isKeeper: boolean;
   changedFromActual: boolean;
+  actualSeasonPts: number | null;
 }
 
 export interface ReplayBacktestGrade {
   grade: string;
+  scoringSource: 'actual-2026' | 'projected';
+  weeksScored: number;
+  startEfficiencyPct: number;
+  waiverBoostTotal: number;
   actualWeeklyPts: number;
   replayWeeklyPts: number;
+  actualTotalPf: number;
+  replayTotalPf: number;
   deltaWeeklyPts: number;
   deltaSeasonPts: number;
   replayLeagueRank: number;
@@ -1508,18 +1572,34 @@ function evaluateRosterWeeklyWeighted(
   rosterIds: number[],
   catalog: Catalog,
   league: LeagueFormat,
-  waiver: [number, number, number, number, number, number]
-): { total: number; pos: { qb: number; rb: number; wr: number; te: number; flex: number; k: number; dst: number } } {
+  waiver: [number, number, number, number, number, number],
+  actualResults?: ActualSeasonResults | null
+): { total: number; totalPf: number; pos: { qb: number; rb: number; wr: number; te: number; flex: number; k: number; dst: number } } {
   const byId = new Map<number, PlayerRecord>();
   for (const p of catalog.players) byId.set(p.id, p);
+
+  const useActual = Boolean(actualResults && Object.keys(actualResults.players).length > 0);
+  const numWeeks = useActual
+    ? Math.max(1, actualResults!.weeksPlayed || 15)
+    : Math.max(1, league.num_weeks || 17);
+  const maxActiveGames = Math.max(1, numWeeks - 1);
+
   const roster = rosterIds
     .map((id) => byId.get(id))
     .filter((p): p is PlayerRecord => p !== undefined)
-    .map((p) => ({ p, ppg: scorePlayerWeeklyPpg(p, league) }));
+    .map((p) => {
+      if (useActual) {
+        const key = normalizeActualNameKey(p.name);
+        const stat = actualResults!.players[key];
+        const games = stat ? Math.max(0, Math.min(maxActiveGames, stat.games)) : 0;
+        const ppg = stat && stat.games > 0 ? stat.pprPts / stat.games : 0;
+        return { p, ppg, games };
+      }
+      return { p, ppg: scorePlayerWeeklyPpg(p, league), games: maxActiveGames };
+    });
 
-  const numWeeks = Math.max(1, league.num_weeks || 17);
   const weights =
-    league.week_weights.length === numWeeks
+    !useActual && league.week_weights.length === numWeeks
       ? league.week_weights
       : Array.from({ length: numWeeks }, () => 1.0);
   const slots = league.roster_slots;
@@ -1534,6 +1614,12 @@ function evaluateRosterWeeklyWeighted(
     const avail: Array<Array<{ id: number; ppg: number }>> = [[], [], [], [], [], []];
     for (const item of roster) {
       if (item.p.bye_week === w) continue;
+      // When grading on actual 2026 results, players only play in their actual number of games played
+      // (deterministically spread across non-bye weeks so missed injury games trigger real bench/waiver fill-ins)
+      if (useActual) {
+        const nonByeWeekIdx = item.p.bye_week > 0 && w > item.p.bye_week ? w - 2 : w - 1;
+        if (nonByeWeekIdx >= item.games) continue;
+      }
       if (item.p.pos_id >= 0 && item.p.pos_id < 6) {
         avail[item.p.pos_id].push({ id: item.p.id, ppg: item.ppg });
       }
@@ -1589,6 +1675,11 @@ function evaluateRosterWeeklyWeighted(
       }
     }
 
+    const rawWeek = qb + rb + wr + te + flex + k + dst;
+    const effWeek = useActual
+      ? rawWeek * BACKTEST_START_EFFICIENCY + BACKTEST_WAIVER_BOOST_PER_WEEK
+      : rawWeek;
+
     acc.qb += qb * ww;
     acc.rb += rb * ww;
     acc.wr += wr * ww;
@@ -1596,12 +1687,14 @@ function evaluateRosterWeeklyWeighted(
     acc.flex += flex * ww;
     acc.k += k * ww;
     acc.dst += dst * ww;
-    total += (qb + rb + wr + te + flex + k + dst) * ww;
+    total += effWeek * ww;
   }
 
   const denom = wSum > 1e-6 ? wSum : 1;
+  const weeklyAvg = total / denom;
   return {
-    total: total / denom,
+    total: weeklyAvg,
+    totalPf: weeklyAvg * numWeeks,
     pos: {
       qb: acc.qb / denom,
       rb: acc.rb / denom,
@@ -1629,7 +1722,8 @@ export function gradeReplayBacktest(
   session: ReplaySession,
   draftState: DraftState,
   league: LeagueFormat,
-  catalog: Catalog
+  catalog: Catalog,
+  actualResults?: ActualSeasonResults | null
 ): ReplayBacktestGrade {
   const mySlot = draftState.userSlot;
   const userActualEntries = session.entries.filter((e) => e.teamSlot === mySlot);
@@ -1670,11 +1764,14 @@ export function gradeReplayBacktest(
     }
   }
 
+  const useActual = Boolean(actualResults && Object.keys(actualResults.players).length > 0);
   const waiver = estimateWaiverFloors(catalog, league);
-  const actualEval = evaluateRosterWeeklyWeighted(Array.from(actualIds), catalog, league, waiver);
-  const replayEval = evaluateRosterWeeklyWeighted(Array.from(replayIds), catalog, league, waiver);
+  const actualEval = evaluateRosterWeeklyWeighted(Array.from(actualIds), catalog, league, waiver, actualResults);
+  const replayEval = evaluateRosterWeeklyWeighted(Array.from(replayIds), catalog, league, waiver, actualResults);
   const deltaWeekly = replayEval.total - actualEval.total;
-  const numWeeks = Math.max(1, league.num_weeks || 17);
+  const weeksScored = useActual
+    ? Math.max(1, actualResults!.weeksPlayed || 15)
+    : Math.max(1, league.num_weeks || 17);
 
   // Score all teams in the league (1..numTeams) to compute exact league rank for both Replay and Actual
   const numTeams = Math.max(2, league.num_teams || 12);
@@ -1706,7 +1803,8 @@ export function gradeReplayBacktest(
       Array.from(opponentReplayRosters[slot]),
       catalog,
       league,
-      waiver
+      waiver,
+      actualResults
     ).total;
     if (oppReplayPts > replayEval.total + 1e-4) {
       replayLeagueRank += 1;
@@ -1715,14 +1813,15 @@ export function gradeReplayBacktest(
       Array.from(opponentActualRosters[slot]),
       catalog,
       league,
-      waiver
+      waiver,
+      actualResults
     ).total;
     if (oppActualPts > actualEval.total + 1e-4) {
       actualLeagueRank += 1;
     }
   }
 
-  // Build ordered drafted team list for userSlot
+  // Build ordered drafted team list for userSlot (with actual 2026 PPR season points)
   const byId = new Map<number, PlayerRecord>();
   for (const p of catalog.players) byId.set(p.id, p);
   const actualByPick = new Map<number, number | null>();
@@ -1735,23 +1834,32 @@ export function gradeReplayBacktest(
     .map((p) => {
       const pl = byId.get(p.playerId!);
       const actualId = actualByPick.get(p.pickNo) ?? null;
+      const pName = pl?.name ?? `Player #${p.playerId}`;
+      const stat = useActual ? actualResults!.players[normalizeActualNameKey(pName)] : undefined;
       return {
         round: p.round,
         pickNo: p.pickNo,
-        playerName: pl?.name ?? `Player #${p.playerId}`,
+        playerName: pName,
         posId: pl?.pos_id ?? 2,
         team: pl?.team ?? 'FA',
         isKeeper: p.isKeeper,
         changedFromActual: !p.isKeeper && actualId !== p.playerId,
+        actualSeasonPts: stat ? Math.round(stat.pprPts * 10) / 10 : null,
       };
     });
 
   return {
     grade: deltaToGrade(deltaWeekly),
+    scoringSource: useActual ? 'actual-2026' : 'projected',
+    weeksScored,
+    startEfficiencyPct: Math.round(BACKTEST_START_EFFICIENCY * 100),
+    waiverBoostTotal: Math.round(BACKTEST_WAIVER_BOOST_PER_WEEK * weeksScored * 10) / 10,
     actualWeeklyPts: Math.round(actualEval.total * 100) / 100,
     replayWeeklyPts: Math.round(replayEval.total * 100) / 100,
+    actualTotalPf: Math.round(actualEval.totalPf * 10) / 10,
+    replayTotalPf: Math.round(replayEval.totalPf * 10) / 10,
     deltaWeeklyPts: Math.round(deltaWeekly * 100) / 100,
-    deltaSeasonPts: Math.round(deltaWeekly * numWeeks * 10) / 10,
+    deltaSeasonPts: Math.round((replayEval.totalPf - actualEval.totalPf) * 10) / 10,
     replayLeagueRank,
     actualLeagueRank,
     numTeams,

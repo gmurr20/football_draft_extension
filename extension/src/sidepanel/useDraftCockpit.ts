@@ -33,6 +33,7 @@ import {
   parseDraftRecap,
   parseEspnHostRankings,
   stepReplayOnePick,
+  type ActualSeasonResults,
   type ReplayBacktestGrade,
   type ReplayMode,
   type ReplayPickEntry,
@@ -61,6 +62,7 @@ import type {
   UnmatchedPickNotice,
 } from '../adapters/types';
 import { SleeperDraftPoller } from '../adapters/sleeper/poller';
+import { parseSleeperDraftId } from '../adapters/sleeper/normalize';
 import {
   mapHostBoardOrder,
   normalizeEspnDomPicks,
@@ -219,6 +221,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
 
   // Historical Draft Replay Playground state
   const replaySession = ref<ReplaySession | null>(null);
+  const actual2026Results = ref<ActualSeasonResults | null>(null);
   const isAutoBacktesting = ref<boolean>(false);
 
   // Internal lifecycle state
@@ -343,7 +346,13 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     if (!replaySession.value || !replaySession.value.active || !catalog.value) {
       return null;
     }
-    return gradeReplayBacktest(replaySession.value, draftState.value, league.value, catalog.value);
+    return gradeReplayBacktest(
+      replaySession.value,
+      draftState.value,
+      league.value,
+      catalog.value,
+      actual2026Results.value
+    );
   });
 
   function buildCustomCatalogMap(): StoredCatalogMap {
@@ -706,6 +715,32 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
         platform.value = league.value.platform;
       } else {
         platform.value = 'manual';
+      }
+
+      // 2c. Auto-load actual 2026 NFL PPR results (Weeks 1-15) for real-results backtest grading
+      if (!actual2026Results.value) {
+        try {
+          const actualResp = await fetch(resolveBundledDataUrl('data/actual-2026-ppr-results.json'));
+          if (actualResp.ok) {
+            actual2026Results.value = (await actualResp.json()) as ActualSeasonResults;
+          }
+        } catch {
+          // Non-fatal in test environments
+        }
+      }
+
+      // 2d. Auto-connect if the active Chrome tab is a live Sleeper draft or mock draft
+      if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
+        try {
+          const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+          const activeUrl = tabs[0]?.url ?? '';
+          const detectedSleeperId = activeUrl ? parseSleeperDraftId(activeUrl) : null;
+          if (detectedSleeperId && sleeperDraftId.value !== detectedSleeperId) {
+            void connectSleeper(detectedSleeperId).catch(() => {});
+          }
+        } catch {
+          // Non-fatal if tab URL is restricted
+        }
       }
 
       // 3. Subscribe to cross-context chrome.storage.onChanged / localStorage events
@@ -1085,7 +1120,29 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     replaySession.value = null;
   }
 
-  async function autoSimFullBacktest(): Promise<void> {
+  async function setReplaySeat(slot: number): Promise<void> {
+    const clamped = Math.max(0, Math.min(league.value.num_teams - 1, Math.floor(slot)));
+    draftState.value = {
+      ...draftState.value,
+      userSlot: clamped,
+      picks: [],
+    };
+    if (replaySession.value) {
+      replaySession.value = {
+        ...replaySession.value,
+        cursorIndex: 0,
+        substitutions: [],
+      };
+    }
+    try {
+      await saveDraftState(draftState.value);
+    } catch (err) {
+      errorBanner.value = err instanceof Error ? err.message : String(err);
+    }
+    await runEvaluation();
+  }
+
+  async function autoSimFullBacktest(r1OverridePlayerId?: number | null): Promise<void> {
     if (!replaySession.value || !replaySession.value.active || !catalog.value || isAutoBacktesting.value) {
       return;
     }
@@ -1093,7 +1150,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     errorBanner.value = null;
 
     try {
-      // Switch to counterfactual mode so sniped opponent picks auto-substitute cleanly
+      // Switch to counterfactual mode so sniped/passed opponent picks auto-substitute cleanly
       replaySession.value = {
         ...replaySession.value,
         mode: 'counterfactual',
@@ -1134,6 +1191,27 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
           );
           replaySession.value = step.session;
           draftState.value = step.draftState;
+          continue;
+        }
+
+        // Honor optional user-selected Round 1 pick override if still available
+        if (
+          entry.round === 1 &&
+          r1OverridePlayerId !== undefined &&
+          r1OverridePlayerId !== null &&
+          !draftedPlayerIds.value.has(r1OverridePlayerId)
+        ) {
+          draftState.value = applyPickIdempotent(draftState.value, {
+            pickNo: entry.pickNo,
+            round: entry.round,
+            teamSlot: draftState.value.userSlot,
+            playerId: r1OverridePlayerId,
+            isKeeper: false,
+          });
+          replaySession.value = {
+            ...replaySession.value,
+            cursorIndex: replaySession.value.cursorIndex + 1,
+          };
           continue;
         }
 
@@ -1372,6 +1450,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     stepReplayOne,
     jumpReplayToUser,
     takeActualReplayPick,
+    setReplaySeat,
     autoSimFullBacktest,
     clearReplay,
     dispose,

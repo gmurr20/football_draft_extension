@@ -60,6 +60,7 @@ const {
   stepReplayOne,
   jumpReplayToUser,
   takeActualReplayPick,
+  setReplaySeat,
   autoSimFullBacktest,
   clearReplay,
   dispose,
@@ -162,10 +163,14 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
       :is-auto-backtesting="isAutoBacktesting"
       :on-the-clock="evaluation?.onTheClock ?? false"
       :host-rankings-count="draftState.hostBoardOrder.length"
+      :user-slot="draftState.userSlot"
+      :num-teams="league.num_teams"
+      :available-players="availablePlayers"
       @load-recap="loadReplayRecap"
       @load-bundled-pro-am="loadBundledProAmDraft"
       @load-host-rankings="loadEspnHostRankings"
       @set-mode="setReplayMode"
+      @set-replay-seat="setReplaySeat"
       @step-one="stepReplayOne"
       @jump-to-user="jumpReplayToUser"
       @take-actual-pick="takeActualReplayPick"

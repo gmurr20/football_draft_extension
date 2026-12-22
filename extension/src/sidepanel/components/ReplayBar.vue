@@ -6,6 +6,7 @@ import type {
   ReplayPickEntry,
   ReplaySession,
 } from '../../shared/replay';
+import type { PlayerRecord } from '../../shared/generated';
 
 const props = withDefaults(
   defineProps<{
@@ -15,6 +16,9 @@ const props = withDefaults(
     isAutoBacktesting?: boolean;
     onTheClock?: boolean;
     hostRankingsCount?: number;
+    userSlot?: number;
+    numTeams?: number;
+    availablePlayers?: PlayerRecord[];
   }>(),
   {
     session: null,
@@ -23,6 +27,9 @@ const props = withDefaults(
     isAutoBacktesting: false,
     onTheClock: false,
     hostRankingsCount: 0,
+    userSlot: 1,
+    numTeams: 12,
+    availablePlayers: () => [],
   }
 );
 
@@ -31,10 +38,11 @@ const emit = defineEmits<{
   (e: 'load-bundled-pro-am'): void;
   (e: 'load-host-rankings', rawText: string): void;
   (e: 'set-mode', mode: ReplayMode): void;
+  (e: 'set-replay-seat', slot: number): void;
   (e: 'step-one'): void;
   (e: 'jump-to-user'): void;
   (e: 'take-actual-pick'): void;
-  (e: 'auto-backtest'): void;
+  (e: 'auto-backtest', r1OverridePlayerId: number | null): void;
   (e: 'clear-replay'): void;
 }>();
 
@@ -42,7 +50,23 @@ type DrawerKind = 'none' | 'recap' | 'ranks';
 
 const activeDrawer = ref<DrawerKind>('none');
 const showBacktestTeam = ref(false);
+const r1OverrideId = ref<string>('auto');
 const POS_LABELS = ['QB', 'RB', 'WR', 'TE', 'K', 'DST'] as const;
+
+const r1Options = computed(() => props.availablePlayers.slice(0, 24));
+
+function onSeatSelect(event: Event): void {
+  const val = Number((event.target as HTMLSelectElement).value);
+  if (Number.isFinite(val)) {
+    r1OverrideId.value = 'auto';
+    emit('set-replay-seat', val);
+  }
+}
+
+function handleAutoBacktest(): void {
+  const parsed = r1OverrideId.value === 'auto' ? null : Number(r1OverrideId.value);
+  emit('auto-backtest', parsed !== null && Number.isFinite(parsed) ? parsed : null);
+}
 const recapText = ref('');
 const recapLabel = ref('');
 const ranksText = ref('');
@@ -245,6 +269,36 @@ async function onRanksFileChange(event: Event): Promise<void> {
         </button>
       </div>
 
+      <!-- Seat & Round 1 Override Row -->
+      <div class="replay-options-row">
+        <label class="opt-field">
+          <span class="opt-label">Seat</span>
+          <select
+            class="opt-select tabular"
+            :value="props.userSlot"
+            :disabled="props.isAutoBacktesting"
+            @change="onSeatSelect"
+          >
+            <option v-for="s in props.numTeams" :key="s" :value="s - 1">
+              #{{ s }}
+            </option>
+          </select>
+        </label>
+        <label class="opt-field opt-r1">
+          <span class="opt-label">R1</span>
+          <select
+            v-model="r1OverrideId"
+            class="opt-select"
+            :disabled="isComplete || props.isAutoBacktesting"
+          >
+            <option value="auto">Copilot #1 (Auto)</option>
+            <option v-for="pl in r1Options" :key="pl.id" :value="String(pl.id)">
+              {{ pl.name }} ({{ POS_LABELS[pl.pos_id] ?? '' }})
+            </option>
+          </select>
+        </label>
+      </div>
+
       <!-- Action Buttons -->
       <div class="controls-row">
         <button
@@ -270,13 +324,13 @@ async function onRanksFileChange(event: Event): Promise<void> {
           class="ctrl-btn auto-ctrl"
           :disabled="isComplete || props.isAutoBacktesting"
           title="Fast counterfactual draft trusting Copilot #1 at every turn (~2s total)"
-          @click="emit('auto-backtest')"
+          @click="handleAutoBacktest"
         >
           {{ props.isAutoBacktesting ? 'Simming…' : 'Fast Sim (#1)' }}
         </button>
       </div>
 
-      <!-- Backtest Grade Summary -->
+      <!-- Backtest Grade Summary (Actual 2026 NFL Results) -->
       <div
         v-if="props.backtestGrade && props.backtestGrade.picksComparedCount > 0"
         class="grade-card tabular"
@@ -302,16 +356,18 @@ async function onRanksFileChange(event: Event): Promise<void> {
           <span
             class="grade-delta"
             :class="{
-              'is-pos': props.backtestGrade.deltaWeeklyPts > 0,
-              'is-neg': props.backtestGrade.deltaWeeklyPts < 0,
+              'is-pos': props.backtestGrade.deltaSeasonPts > 0,
+              'is-neg': props.backtestGrade.deltaSeasonPts < 0,
             }"
           >
-            {{ props.backtestGrade.deltaWeeklyPts >= 0 ? '+' : '' }}{{ props.backtestGrade.deltaWeeklyPts.toFixed(2) }}/wk
-            ({{ props.backtestGrade.deltaSeasonPts >= 0 ? '+' : '' }}{{ props.backtestGrade.deltaSeasonPts.toFixed(1) }} szn)
+            {{ props.backtestGrade.deltaSeasonPts >= 0 ? '+' : '' }}{{ props.backtestGrade.deltaSeasonPts.toFixed(1) }} PF
           </span>
         </div>
         <div class="grade-meta">
-          <span>Copilot {{ props.backtestGrade.replayWeeklyPts.toFixed(1) }} vs Actual {{ props.backtestGrade.actualWeeklyPts.toFixed(1) }}</span>
+          <span>
+            {{ props.backtestGrade.replayTotalPf.toFixed(1) }} vs {{ props.backtestGrade.actualTotalPf.toFixed(1) }} PF
+            · {{ props.backtestGrade.scoringSource === 'actual-2026' ? `2026 W1–${props.backtestGrade.weeksScored} (${props.backtestGrade.startEfficiencyPct}%+W)` : 'Proj' }}
+          </span>
           <button
             type="button"
             class="team-toggle-btn"
@@ -331,6 +387,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
             <span class="bt-rd">R{{ pick.round }}</span>
             <span class="bt-pos" :class="`pos-${pick.posId}`">{{ POS_LABELS[pick.posId] ?? 'FLX' }}</span>
             <span class="bt-name truncate">{{ pick.playerName }}</span>
+            <span v-if="pick.actualSeasonPts !== null" class="bt-pts">{{ pick.actualSeasonPts.toFixed(0) }}</span>
             <span v-if="pick.isKeeper" class="keeper-tag">K</span>
             <span v-else-if="pick.changedFromActual" class="bt-diff-dot" title="Copilot pick (differs from actual)">●</span>
           </div>
@@ -860,6 +917,50 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .bt-diff-dot {
   color: #34d399;
   font-size: 8px;
+}
+
+.bt-pts {
+  font-size: 10px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.replay-options-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.opt-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.opt-r1 {
+  flex: 1;
+  min-width: 0;
+}
+
+.opt-label {
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  font-size: 9.5px;
+}
+
+.opt-select {
+  background: #12161f;
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  padding: 2px 4px;
+  font-size: 10.5px;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1;
 }
 
 .ctrl-btn {
