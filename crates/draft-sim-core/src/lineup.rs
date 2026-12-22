@@ -210,11 +210,13 @@ pub fn solve_week_lineup(
     slots: &RosterSlots,
     waiver_ppg: [f32; NUM_POSITIONS],
 ) -> WeekLineupResult {
-    solve_week_lineup_impl(roster, week, active, players, slots, waiver_ppg, true)
+    solve_week_lineup_impl(roster, week, active, players, slots, waiver_ppg, true, 1.0)
 }
 
 /// Internal weekly solver with a flag to toggle coupled handcuff `contingent_ppg` swaps
+/// and a roster-level concave scaling factor `ext_cuff_scale` for multiple external handcuffs
 /// (used by [`evaluate_roster_season`] to isolate `handcuff_ev_delta` without double-counting).
+#[allow(clippy::too_many_arguments)]
 fn solve_week_lineup_impl(
     roster: &[u16],
     week: u8,
@@ -223,6 +225,7 @@ fn solve_week_lineup_impl(
     slots: &RosterSlots,
     waiver_ppg: [f32; NUM_POSITIONS],
     enable_handcuffs: bool,
+    ext_cuff_scale: f32,
 ) -> WeekLineupResult {
     let waiver = sanitize_waiver(waiver_ppg);
     let n_players = players.pos_id.len();
@@ -250,14 +253,20 @@ fn solve_week_lineup_impl(
         let eff = if is_on_bye || !is_active {
             0.0
         } else {
+            let base = sanitize_non_neg(players.base_ppg[idx]);
             let sid = players.starter_id[idx];
             if enable_handcuffs
                 && sid >= 0
                 && !active.get(sid as usize).copied().unwrap_or(true)
             {
-                sanitize_non_neg(players.contingent_ppg[idx])
+                let cont = sanitize_non_neg(players.contingent_ppg[idx]);
+                if ext_cuff_scale < 1.0 && !roster.contains(&(sid as u16)) && cont > base {
+                    base + ext_cuff_scale * (cont - base)
+                } else {
+                    cont
+                }
             } else {
-                sanitize_non_neg(players.base_ppg[idx])
+                base
             }
         };
 
@@ -586,17 +595,23 @@ pub fn calibrate_waiver_ppg(
             let sum: f32 = free_agents[..k].iter().sum();
             let fa_mean = sum / (k as f32);
 
-            // Format-agnostic streaming pool-depth lift: when a position has BOTH a deep
-            // unrostered pool of viable starters (`pool_ratio`) AND a flat positional curve
-            // (`flatness = fa_mean / top_pos`), weekly matchup streaming outperforms a static
-            // FA#1-3 average. When scarce or steep-cliff, lift -> 0.
+            // Format-agnostic streaming pool-depth lift: apply ONLY to single-starter
+            // non-flex positions (`strict_req == 1` and ineligible for FLEX/SUPERFLEX) so
+            // multi-starter skill positions (RB/WR/TE/SFLEX QB) never get inflated waiver
+            // floors that zero out real bench depth.
+            let is_flex_or_sflex_elig = match pos as u8 {
+                POS_RB | POS_WR | POS_TE => has_flex || has_sflex,
+                POS_QB => has_sflex,
+                _ => false,
+            };
+            let is_streamable_single = strict_req[pos] == 1 && !is_flex_or_sflex_elig;
             let fa_top = free_agents[0];
             let viable_count = free_agents
                 .iter()
                 .filter(|&&v| v >= fa_top * 0.78)
                 .count() as f32;
             let pool_ratio = (viable_count / (num_teams as f32)).min(3.0);
-            let stream_lift = if pool_ratio >= 0.75 {
+            let stream_lift = if is_streamable_single && pool_ratio >= 0.75 {
                 let top_pos = all_pos_scores.first().copied().unwrap_or(fa_top);
                 let gap = (top_pos - fa_mean).max(0.0);
                 let flatness = if top_pos > 0.0 {
@@ -892,8 +907,21 @@ pub fn evaluate_roster_season(
     let (healthy_starters, bench, starter_threshold) =
         partition_healthy_starters(roster, &players.lineup, &config.roster_slots, waiver);
 
-    // Compute UpsideResidual over bench players with concave diminishing returns per position
-    // (zero double-counting with starters, and prevents linear bloat from stacking 5+ bench tickets).
+    // Compute UpsideResidual over bench players with format-agnostic positional capacity caps
+    // and sub-waiver attenuation (zero double-counting with starters; prevents 3-QB/3-TE hoarding):
+    // - Single-strict-slot positions (`strict_slots <= 1`): at most 1 bench backup earns upside
+    //   (`rank >= 1` weighted `0.0`), preventing 3rd QB in 1QB or 3rd/4th TE hoarding.
+    // - Multi-starter positions (`strict_slots >= 2`): concave harmonic decay `1 / (1 + rank)`.
+    // - Sub-waiver players (`base_ppg < waiver[pos]`): attenuated to `0.25x` so unplayable
+    //   waiver-level backups do not crowd out playable flex/WR depth.
+    let strict_counts_arr: [u8; NUM_POSITIONS] = [
+        config.roster_slots.qb,
+        config.roster_slots.rb,
+        config.roster_slots.wr,
+        config.roster_slots.te,
+        config.roster_slots.k,
+        config.roster_slots.dst,
+    ];
     let mut raw_upside = 0.0f32;
     let mut bench_upside_by_pos: [Vec<f32>; NUM_POSITIONS] = Default::default();
     for &pid in &bench {
@@ -917,19 +945,61 @@ pub fn evaluate_roster_season(
             .copied()
             .map(sanitize_non_neg)
             .unwrap_or(0.0);
+        let base = players
+            .lineup
+            .base_ppg
+            .get(idx)
+            .copied()
+            .map(sanitize_non_neg)
+            .unwrap_or(0.0);
+        let sub_waiver_mult = if strict_counts_arr[pos] <= 1 && base < waiver[pos] {
+            0.25
+        } else {
+            1.0
+        };
         let gain = (ceil - starter_threshold[pos]).max(0.0);
-        let ev = prob * gain;
+        let ev = prob * gain * sub_waiver_mult;
         if ev > 0.0 {
             bench_upside_by_pos[pos].push(ev);
         }
     }
-    for list in &mut bench_upside_by_pos {
+    for (pos, list) in bench_upside_by_pos.iter_mut().enumerate() {
         list.sort_unstable_by(|a, b| b.total_cmp(a));
+        let single_strict = strict_counts_arr[pos] <= 1;
         for (rank, &ev) in list.iter().enumerate() {
-            raw_upside += ev / (1.0 + rank as f32);
+            if single_strict {
+                if rank == 0 {
+                    raw_upside += ev;
+                }
+            } else {
+                raw_upside += ev / (1.0 + rank as f32);
+            }
         }
     }
     let upside_residual = sanitize_finite(sanitize_non_neg(config.lambda_bpa) * raw_upside);
+
+    // Count external (unowned-starter) handcuffs on the roster so stacking 2+ external
+    // handcuffs incurs concave diminishing returns rather than linearly crowding out WR depth.
+    let mut ext_cuff_count = 0usize;
+    for &pid in &bench {
+        let idx = pid as usize;
+        if idx >= n_players {
+            continue;
+        }
+        let sid = players.lineup.starter_id[idx];
+        if sid >= 0 && !roster.contains(&(sid as u16)) {
+            let base = sanitize_non_neg(players.lineup.base_ppg[idx]);
+            let cont = sanitize_non_neg(players.lineup.contingent_ppg[idx]);
+            if cont > base + 0.5 {
+                ext_cuff_count += 1;
+            }
+        }
+    }
+    let ext_cuff_scale = if ext_cuff_count <= 1 {
+        1.0
+    } else {
+        1.0 / (ext_cuff_count as f32).powf(0.55)
+    };
 
     // Collect the minimal set of player IDs whose availability affects this roster
     // (all rostered players + any referenced starter_id for coupled handcuffs).
@@ -999,6 +1069,7 @@ pub fn evaluate_roster_season(
                 &config.roster_slots,
                 waiver,
                 false,
+                1.0,
             );
             let res_no_cuff = solve_week_lineup_impl(
                 roster,
@@ -1008,6 +1079,7 @@ pub fn evaluate_roster_season(
                 &config.roster_slots,
                 waiver,
                 false,
+                1.0,
             );
             let res_full = solve_week_lineup_impl(
                 roster,
@@ -1017,6 +1089,7 @@ pub fn evaluate_roster_season(
                 &config.roster_slots,
                 waiver,
                 true,
+                ext_cuff_scale,
             );
 
             season_starters_only += weight * res_starters.total_pts;

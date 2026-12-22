@@ -118,10 +118,12 @@ pub fn compute_break_even_survival_pct(
     (Some(pct), "threshold".to_string())
 }
 
-/// Classify a candidate into a [`ReachTag`] based on market board delta, mixed survival,
-/// break-even threshold, wait/reach EV costs, and expected lineup point gap.
+/// Classify a candidate into a [`ReachTag`] based on pick reach vs. host board
+/// (`pick_reach_spots = current_pick_no - host_rank`: `< 0` = reaching ahead of host board,
+/// `> 0` = value faller), mixed survival, break-even threshold, wait/reach EV costs,
+/// and expected lineup point gap.
 pub fn classify_reach_tag(
-    board_delta_spots: i32,
+    pick_reach_spots: i32,
     survival_mixed: f32,
     break_even_pct: Option<i32>,
     wait_loss_pts: f32,
@@ -137,15 +139,16 @@ pub fn classify_reach_tag(
         return ReachTag::TossUp;
     }
 
-    if board_delta_spots >= -3 && surv < 0.45 {
-        return ReachTag::ValueLock;
-    }
-
     let below_break_even = break_even_pct
         .map(|pct| surv < (pct as f32) / 100.0)
         .unwrap_or(false);
+    let take_now_favored = below_break_even || wait_loss > reach_cost;
 
-    if board_delta_spots <= -6 && (below_break_even || wait_loss > reach_cost) {
+    if pick_reach_spots >= -3 && surv < 0.45 && take_now_favored {
+        return ReachTag::ValueLock;
+    }
+
+    if pick_reach_spots <= -6 && take_now_favored {
         return ReachTag::JustifiedReach;
     }
 
@@ -154,7 +157,7 @@ pub fn classify_reach_tag(
     }
 
     if wait_loss > reach_cost {
-        if board_delta_spots < -3 {
+        if pick_reach_spots < -3 {
             ReachTag::JustifiedReach
         } else {
             ReachTag::ValueLock
@@ -167,21 +170,22 @@ pub fn classify_reach_tag(
 }
 
 /// Build a concise human-readable 1-line rationale for a recommendation card.
+/// `pick_reach_spots = current_pick_no - host_rank` (`> 0` = value faller, `< 0` = reach).
 pub fn build_reason_line(
     reach_tag: ReachTag,
     target_slot: &str,
     survival_mixed: f32,
-    board_delta_spots: i32,
+    pick_reach_spots: i32,
     break_even_pct: Option<i32>,
     break_even_label: &str,
     delta_vs_comparison: f32,
 ) -> String {
     let surv_pct = (sanitize_finite(survival_mixed).clamp(0.0, 1.0) * 100.0).round() as i32;
     let delta = sanitize_finite(delta_vs_comparison);
-    let board_str = if board_delta_spots > 0 {
-        format!("+{board_delta_spots} vs host")
-    } else if board_delta_spots < 0 {
-        format!("reach {board_delta_spots}")
+    let board_str = if pick_reach_spots > 0 {
+        format!("+{pick_reach_spots} vs host")
+    } else if pick_reach_spots < 0 {
+        format!("reach {pick_reach_spots}")
     } else {
         "at host rank".to_string()
     };
@@ -302,6 +306,10 @@ mod tests {
         // TossUp: |pts_gap| < 0.35
         let tag_tu = classify_reach_tag(2, 0.30, Some(50), 1.0, 1.0, 0.20);
         assert_eq!(tag_tu, ReachTag::TossUp);
+
+        // Wait-dominant card with low survival must NOT falsely trigger ValueLock
+        let tag_wd = classify_reach_tag(5, 0.30, None, 0.0, 1.5, 1.2);
+        assert_ne!(tag_wd, ReachTag::ValueLock);
 
         // Reason lines are concise, non-empty, and never contain "NaN"
         for tag in [
