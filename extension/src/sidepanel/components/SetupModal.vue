@@ -1305,7 +1305,7 @@ onBeforeUnmount(() => {
 
 .upload-status {
   font-size: 11px;
-  color: #6ee7b7;
+  color: var(--accent-emerald);
 }
 
 .keeper-add-row {
@@ -1420,7 +1420,7 @@ onBeforeUnmount(() => {
   appearance: none;
   border: 1px solid rgba(16, 185, 129, 0.45);
   background: rgba(16, 185, 129, 0.16);
-  color: #6ee7b7;
+  color: var(--accent-emerald);
   font-size: 11px;
   font-weight: 700;
   padding: 5px 7px;
@@ -1455,7 +1455,7 @@ onBeforeUnmount(() => {
 .keeper-tag {
   font-size: 10px;
   font-weight: 700;
-  color: #fcd34d;
+  color: var(--accent-amber);
   background: rgba(245, 158, 11, 0.14);
   border-radius: 4px;
   padding: 1px 5px;
@@ -1561,7 +1561,7 @@ onBeforeUnmount(() => {
 }
 
 .seat-label.is-me {
-  color: #6ee7b7;
+  color: var(--accent-emerald);
 }
 
 .range-input {
@@ -1590,7 +1590,7 @@ onBeforeUnmount(() => {
   appearance: none;
   border: 1px solid rgba(16, 185, 129, 0.5);
   background: rgba(16, 185, 129, 0.18);
-  color: #6ee7b7;
+  color: var(--accent-emerald);
   font-size: 12px;
   font-weight: 700;
   padding: 6px 14px;
@@ -1600,7 +1600,7 @@ onBeforeUnmount(() => {
 
 .done-btn:hover {
   background: rgba(16, 185, 129, 0.3);
-  color: #ecfdf5;
+  color: var(--accent-emerald);
 }
 
 .live-draft-card {
@@ -1625,7 +1625,7 @@ onBeforeUnmount(() => {
 
 .status-pill.is-live {
   background: rgba(16, 185, 129, 0.16);
-  color: #6ee7b7;
+  color: var(--accent-emerald);
   border-color: rgba(16, 185, 129, 0.4);
 }
 
@@ -1656,7 +1656,7 @@ onBeforeUnmount(() => {
   appearance: none;
   border: 1px solid rgba(251, 113, 133, 0.4);
   background: rgba(251, 113, 133, 0.14);
-  color: #fda4af;
+  color: var(--accent-rose);
   font-size: 11px;
   font-weight: 700;
   padding: 5px 8px;

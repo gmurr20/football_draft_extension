@@ -363,13 +363,13 @@ const filledBenchCount = computed(
 }
 
 .open-summary.complete {
-  color: #6ee7b7;
+  color: var(--accent-emerald);
 }
 
 .bye-warn-pill {
   font-size: 10px;
   font-weight: 700;
-  color: #fcd34d;
+  color: var(--accent-amber);
   background: rgba(245, 158, 11, 0.14);
   border: 1px solid rgba(245, 158, 11, 0.35);
   border-radius: 4px;
@@ -393,7 +393,7 @@ const filledBenchCount = computed(
   border-radius: 6px;
   padding: 5px 7px;
   font-size: 11px;
-  color: #fcd34d;
+  color: var(--accent-amber);
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -524,7 +524,7 @@ const filledBenchCount = computed(
 .keeper-badge {
   font-size: 9px;
   font-weight: 800;
-  color: #fcd34d;
+  color: var(--accent-amber);
   background: rgba(245, 158, 11, 0.18);
   border: 1px solid rgba(245, 158, 11, 0.4);
   border-radius: 3px;

@@ -322,11 +322,20 @@ async function onRanksFileChange(event: Event): Promise<void> {
         <button
           type="button"
           class="ctrl-btn auto-ctrl"
-          :disabled="isComplete || props.isAutoBacktesting"
+          :disabled="props.isAutoBacktesting"
           title="Fast counterfactual draft trusting Copilot #1 at every turn (~2s total)"
           @click="handleAutoBacktest"
         >
-          {{ props.isAutoBacktesting ? 'Simming…' : 'Fast Sim (#1)' }}
+          {{ props.isAutoBacktesting ? 'Simming…' : isComplete ? 'Re-Sim (#1)' : 'Fast Sim (#1)' }}
+        </button>
+        <button
+          type="button"
+          class="ctrl-btn reset-ctrl"
+          :disabled="props.isAutoBacktesting || currentCursor === 0"
+          title="Reset replay back to Pick 1"
+          @click="emit('set-replay-seat', props.userSlot)"
+        >
+          Reset
         </button>
       </div>
 
@@ -745,24 +754,36 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .mode-pill.active {
   background: var(--accent-violet-bg, rgba(167, 139, 250, 0.16));
   border-color: var(--accent-violet-border, rgba(167, 139, 250, 0.34));
-  color: #e9d5ff;
+  color: var(--accent-violet);
 }
 
 /* Step / Jump Action Buttons */
 .controls-row {
   display: grid;
-  grid-template-columns: auto 1fr 1fr;
+  grid-template-columns: auto 1fr 1fr auto;
   gap: 5px;
 }
 
 .auto-ctrl {
-  background: rgba(56, 189, 248, 0.14);
-  border-color: rgba(56, 189, 248, 0.35);
-  color: var(--accent-sky);
+  background: var(--accent-emerald-bg);
+  border-color: var(--accent-emerald-border);
+  color: var(--accent-emerald);
 }
 
 .auto-ctrl:hover:not(:disabled) {
-  background: rgba(56, 189, 248, 0.24);
+  background: rgba(31, 122, 90, 0.2);
+}
+
+.reset-ctrl {
+  background: var(--bg-inset);
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.reset-ctrl:hover:not(:disabled) {
+  color: var(--accent-rose);
+  border-color: var(--accent-rose-border);
+  background: var(--accent-rose-bg);
 }
 
 .grade-card {
@@ -978,19 +999,19 @@ async function onRanksFileChange(event: Event): Promise<void> {
 
 .ctrl-btn:hover:not(:disabled) {
   background: var(--bg-surface-hover, var(--bg-surface-hover));
-  border-color: rgba(255, 255, 255, 0.22);
+  border-color: var(--border-strong);
 }
 
 .ctrl-btn.primary-ctrl {
-  background: var(--accent-sky-bg, rgba(56, 189, 248, 0.14));
-  border-color: var(--accent-sky-border, rgba(56, 189, 248, 0.34));
-  color: #bae6fd;
+  background: var(--accent-sky-bg);
+  border-color: var(--accent-sky-border);
+  color: var(--accent-sky);
 }
 
 .ctrl-btn.primary-ctrl:hover:not(:disabled) {
-  background: rgba(56, 189, 248, 0.24);
-  border-color: var(--accent-sky, var(--accent-sky));
-  color: #f0f9ff;
+  background: rgba(47, 102, 144, 0.2);
+  border-color: var(--accent-sky);
+  color: var(--accent-sky);
 }
 
 .ctrl-btn:disabled {
@@ -1038,7 +1059,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
   border-radius: 3px;
   background: rgba(167, 139, 250, 0.2);
   border: 1px solid rgba(167, 139, 250, 0.35);
-  color: #ddd6fe;
+  color: var(--accent-violet);
   font-size: 9px;
   font-weight: 700;
   flex-shrink: 0;
@@ -1049,7 +1070,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
   border-radius: 3px;
   background: rgba(251, 113, 133, 0.18);
   border: 1px solid rgba(251, 113, 133, 0.35);
-  color: #fda4af;
+  color: var(--accent-rose);
   font-size: 9px;
   font-weight: 700;
   flex-shrink: 0;
@@ -1061,7 +1082,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
   border-radius: var(--radius-sm, 4px);
   background: rgba(251, 191, 36, 0.22);
   border: 1px solid rgba(251, 191, 36, 0.5);
-  color: #fef3c7;
+  color: var(--accent-amber);
   font-size: 10.5px;
   font-weight: 700;
   cursor: pointer;
@@ -1174,12 +1195,12 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .drawer-btn.submit-btn {
   background: var(--accent-emerald-bg, rgba(52, 211, 153, 0.16));
   border-color: var(--accent-emerald-border, rgba(52, 211, 153, 0.42));
-  color: #6ee7b7;
+  color: var(--accent-emerald);
 }
 
 .drawer-btn.submit-btn:hover {
   background: rgba(52, 211, 153, 0.26);
   border-color: var(--accent-emerald, var(--accent-emerald));
-  color: #ecfdf5;
+  color: var(--accent-emerald);
 }
 </style>

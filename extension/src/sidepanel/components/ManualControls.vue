@@ -565,13 +565,13 @@ onBeforeUnmount(() => {
 .me-btn {
   background: rgba(16, 185, 129, 0.16);
   border-color: rgba(16, 185, 129, 0.45);
-  color: #6ee7b7;
+  color: var(--accent-emerald);
 }
 
 .me-btn:hover {
   background: rgba(16, 185, 129, 0.28);
   border-color: #10b981;
-  color: #ecfdf5;
+  color: var(--accent-emerald);
 }
 
 .empty-msg {

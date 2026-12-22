@@ -233,7 +233,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 
 .badge-me {
   background: rgba(16, 185, 129, 0.18);
-  color: #6ee7b7;
+  color: var(--accent-emerald);
   border: 1px solid rgba(16, 185, 129, 0.4);
 }
 
@@ -310,7 +310,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 .keeper-badge {
   font-size: 9px;
   font-weight: 800;
-  color: #fcd34d;
+  color: var(--accent-amber);
   background: rgba(245, 158, 11, 0.18);
   border: 1px solid rgba(245, 158, 11, 0.4);
   border-radius: 3px;
