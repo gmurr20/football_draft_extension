@@ -116,6 +116,25 @@ for js_file in dist.rglob("*.js"):
 print(f"  OK: dist/manifest.json valid (side_panel -> {side_panel_rel})")
 PY
 
+if [[ "$PHASE" == "phase1" ]]; then
+  # Phase 1.1: Rust workspace unit & parity test suite
+  echo "[Phase 1: 1/3] Running cargo test --workspace..."
+  cargo test --workspace
+
+  # Phase 1.2: ts-rs DTO binding export & TypeScript typecheck
+  echo "[Phase 1: 2/3] Exporting ts-rs bindings and verifying extension/src/shared/generated.ts..."
+  cargo test -p draft-sim-core export_bindings
+  [[ -s "extension/src/shared/generated.ts" ]] || {
+    echo "FAIL: extension/src/shared/generated.ts is missing or empty after export_bindings" >&2
+    exit 1
+  }
+  (cd extension && npm run typecheck)
+
+  # Phase 1.3: PuLP exact LP vs nested-flex greedy parity verification
+  echo "[Phase 1: 3/3] Running PuLP exact LP parity verifier (python-prep/verify_lp_parity.py)..."
+  python3 python-prep/verify_lp_parity.py
+fi
+
 echo "========================================================"
 echo " PASS: ${PHASE} verification gate succeeded cleanly!"
 echo "========================================================"
