@@ -35,11 +35,13 @@ export interface EspnDraftContext {
   draftId: string;
   leagueId: string | null;
   seasonId: number | null;
+  teamId: number | null;
 }
 
 export interface EspnDraftSnapshotMessage {
   type: 'ESPN_DRAFT_SNAPSHOT';
   draftId: string;
+  userSlot?: number | null;
   rawPicks: RawEspnDomPick[];
   rawQueue: RawEspnQueueRow[];
   timestampMs: number;
@@ -48,6 +50,7 @@ export interface EspnDraftSnapshotMessage {
 export interface EspnLeagueSettingsMessage {
   type: 'ESPN_LEAGUE_SETTINGS';
   league: LeagueFormat;
+  userSlot?: number | null;
 }
 
 export interface EspnWsPickFrameMessage {
@@ -62,6 +65,7 @@ export function extractEspnDraftContext(urlStr: string): EspnDraftContext {
   let leagueId: string | null = null;
   let seasonId: number | null = null;
   let mockDraftId: string | null = null;
+  let teamId: number | null = null;
 
   try {
     const url = new URL(urlStr);
@@ -75,6 +79,14 @@ export function extractEspnDraftContext(urlStr: string): EspnDraftContext {
     const rawSeason = params.get('seasonId') ?? params.get('seasonid');
     if (rawSeason && /^\d{4}$/.test(rawSeason.trim())) {
       seasonId = Number(rawSeason.trim());
+    }
+
+    const rawTeam = params.get('teamId') ?? params.get('teamid');
+    if (rawTeam && /^\d+$/.test(rawTeam.trim())) {
+      const parsedTeam = Number(rawTeam.trim());
+      if (Number.isFinite(parsedTeam) && parsedTeam >= 1) {
+        teamId = parsedTeam;
+      }
     }
 
     const rawDraft = params.get('draftId') ?? params.get('roomId');
@@ -91,7 +103,7 @@ export function extractEspnDraftContext(urlStr: string): EspnDraftContext {
       ? `espn-mock-${mockDraftId}`
       : 'espn-draft-active';
 
-  return { draftId, leagueId, seasonId };
+  return { draftId, leagueId, seasonId, teamId };
 }
 
 /** Scrapes pick history rows and visible available-player queue rows using centralized selectors. */
@@ -215,9 +227,14 @@ function snapshotFingerprint(rawPicks: RawEspnDomPick[], rawQueue: RawEspnQueueR
 
 /**
  * Fetches ESPN `mSettings` using the tab's authenticated browser session (`credentials: 'include'`)
- * and immediately strips everything except the normalized `LeagueFormat`.
+ * and immediately strips everything except the normalized `LeagueFormat` and `pickOrder`.
  */
-async function fetchAndEmitLeagueSettings(leagueId: string, seasonId: number): Promise<void> {
+async function fetchAndEmitLeagueSettings(
+  leagueId: string,
+  seasonId: number,
+  userTeamId: number | null,
+  onPickOrder: (order: number[]) => void
+): Promise<void> {
   const url =
     `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/` +
     `${encodeURIComponent(String(seasonId))}/segments/0/leagues/` +
@@ -232,10 +249,25 @@ async function fetchAndEmitLeagueSettings(leagueId: string, seasonId: number): P
     if (!resp.ok) return;
 
     const payload = (await resp.json()) as EspnMSettingsPayload;
+    const rawPickOrder =
+      payload.settings?.draftSettings?.pickOrder ?? payload.draftSettings?.pickOrder;
+    const pickOrder = Array.isArray(rawPickOrder)
+      ? rawPickOrder.filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
+      : [];
+    if (pickOrder.length > 0) {
+      onPickOrder(pickOrder);
+    }
+
     const league = normalizeEspnMSettings(payload, `ESPN League ${leagueId}`);
+    let userSlot: number | null = null;
+    if (userTeamId !== null) {
+      const idx = pickOrder.indexOf(userTeamId);
+      userSlot = idx >= 0 ? idx : Math.max(0, userTeamId - 1);
+    }
     sendRuntimeMessageSafe({
       type: 'ESPN_LEAGUE_SETTINGS',
       league,
+      userSlot,
     });
   } catch {
     // Silently ignore network/auth errors; manual & default league format remain active.
@@ -249,6 +281,14 @@ export function startEspnIsolatedObserver(): () => void {
   }
 
   const context = extractEspnDraftContext(window.location.href);
+  let draftPickOrder: number[] = [];
+  const teamIdToDraftSlot = (teamId: number | null | undefined): number | null => {
+    if (typeof teamId !== 'number' || !Number.isFinite(teamId) || teamId < 1) return null;
+    const idx = draftPickOrder.indexOf(teamId);
+    return idx >= 0 ? idx : teamId - 1;
+  };
+  const getUserSlot = (): number | null => teamIdToDraftSlot(context.teamId);
+
   let lastFingerprint = '';
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -268,6 +308,7 @@ export function startEspnIsolatedObserver(): () => void {
     sendRuntimeMessageSafe({
       type: 'ESPN_DRAFT_SNAPSHOT',
       draftId: context.draftId,
+      userSlot: getUserSlot(),
       rawPicks,
       rawQueue,
       timestampMs: Date.now(),
@@ -401,7 +442,7 @@ export function startEspnIsolatedObserver(): () => void {
         return {
           pickNo: p.overallPickNumber ?? null,
           round: p.roundId ?? null,
-          teamSlot: typeof p.teamId === 'number' ? p.teamId - 1 : null,
+          teamSlot: teamIdToDraftSlot(p.teamId),
           playerName: info?.fullName ?? '',
           posTeamText: info?.posLabel || undefined,
           espnPlayerId: String(pid),
@@ -413,6 +454,7 @@ export function startEspnIsolatedObserver(): () => void {
         sendRuntimeMessageSafe({
           type: 'ESPN_DRAFT_SNAPSHOT',
           draftId: context.draftId,
+          userSlot: getUserSlot(),
           rawPicks: apiRawPicks,
           rawQueue: [],
           timestampMs: Date.now(),
@@ -485,6 +527,7 @@ export function startEspnIsolatedObserver(): () => void {
       sendRuntimeMessageSafe({
         type: 'ESPN_DRAFT_SNAPSHOT',
         draftId: context.draftId,
+        userSlot: getUserSlot(),
         rawPicks: resolved,
         rawQueue: [],
         timestampMs: Date.now(),
@@ -515,6 +558,7 @@ export function startEspnIsolatedObserver(): () => void {
         const item = raw as {
           pickNo?: number | null;
           round?: number | null;
+          teamId?: number | null;
           teamSlot?: number | null;
           playerId?: string;
           isKeeper?: boolean;
@@ -523,12 +567,19 @@ export function startEspnIsolatedObserver(): () => void {
         const pidNum = Number(pidStr);
         if (!pidStr || !Number.isFinite(pidNum) || pidNum === 0 || pidNum === -1) continue;
 
+        const mappedSlot =
+          typeof item.teamId === 'number'
+            ? teamIdToDraftSlot(item.teamId)
+            : typeof item.teamSlot === 'number'
+              ? item.teamSlot
+              : null;
+
         const existing = wsPicksByKey.get(pidStr);
         if (!existing || (existing.pickNo === null && typeof item.pickNo === 'number')) {
           wsPicksByKey.set(pidStr, {
             pickNo: typeof item.pickNo === 'number' && item.pickNo > 0 ? item.pickNo : (existing?.pickNo ?? null),
             round: typeof item.round === 'number' && item.round > 0 ? item.round : (existing?.round ?? null),
-            teamSlot: typeof item.teamSlot === 'number' ? item.teamSlot : (existing?.teamSlot ?? null),
+            teamSlot: mappedSlot ?? existing?.teamSlot ?? null,
             playerName: existing?.playerName ?? '',
             espnPlayerId: pidStr,
             isKeeper: Boolean(item.isKeeper || existing?.isKeeper),
@@ -563,7 +614,7 @@ export function startEspnIsolatedObserver(): () => void {
       const isPlainSelected = /^(?:SELECTED|AUTOPICK)\s+\d+\s+-?\d+/.test(line.trim());
       const teamSlot =
         isPlainSelected && parsed.pickNo !== undefined && parsed.pickNo >= 1
-          ? parsed.pickNo - 1
+          ? teamIdToDraftSlot(parsed.pickNo)
           : (parsed.teamSlot ?? null);
 
       const key = parsed.playerId;
@@ -606,7 +657,14 @@ export function startEspnIsolatedObserver(): () => void {
       window.postMessage({ tag: ESPN_WS_READY_TAG }, ESPN_ALLOWED_ORIGIN);
       void flushWsPicks();
       if (context.leagueId && context.seasonId) {
-        void fetchAndEmitLeagueSettings(context.leagueId, context.seasonId);
+        void fetchAndEmitLeagueSettings(
+          context.leagueId,
+          context.seasonId,
+          context.teamId,
+          (order) => {
+            draftPickOrder = order;
+          }
+        );
         void pollEspnDraftDetail();
       }
     }
@@ -618,7 +676,14 @@ export function startEspnIsolatedObserver(): () => void {
   // Perform initial DOM snapshot & optional same-origin `mSettings` + `mDraftDetail` polling
   emitSnapshot();
   if (context.leagueId && context.seasonId) {
-    void fetchAndEmitLeagueSettings(context.leagueId, context.seasonId);
+    void fetchAndEmitLeagueSettings(
+      context.leagueId,
+      context.seasonId,
+      context.teamId,
+      (order) => {
+        draftPickOrder = order;
+      }
+    );
     void pollEspnDraftDetail();
     apiPollTimer = setInterval(() => {
       void pollEspnDraftDetail();

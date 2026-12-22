@@ -24,6 +24,7 @@ const MAX_BUFFERED_FRAMES = 400;
 interface HttpSnapshotPick {
   pickNo: number | null;
   round: number | null;
+  teamId: number | null;
   teamSlot: number | null;
   playerId: string;
   isKeeper: boolean;
@@ -59,6 +60,7 @@ function extractPicksFromHttpJson(data: unknown): HttpSnapshotPick[] {
     results.push({
       pickNo: pickNo !== null && pickNo > 0 ? Math.floor(pickNo) : null,
       round: round !== null && round > 0 ? Math.floor(round) : null,
+      teamId: teamId !== null && teamId >= 1 ? Math.floor(teamId) : null,
       teamSlot: teamId !== null && teamId >= 1 ? Math.floor(teamId) - 1 : null,
       playerId: key,
       isKeeper,

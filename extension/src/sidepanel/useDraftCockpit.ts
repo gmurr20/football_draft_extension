@@ -232,6 +232,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
   const dismissedUnmatchedPickNos = new Set<number>();
   let initializedKey = '';
   let evalRequestToken = 0;
+  let evalDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   let isDisposed = false;
 
   // Derived catalog state
@@ -364,7 +365,22 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     return map;
   }
 
+  function scheduleEvaluation(delayMs = 250): void {
+    if (isDisposed) return;
+    if (evalDebounceTimer !== null) {
+      clearTimeout(evalDebounceTimer);
+    }
+    evalDebounceTimer = setTimeout(() => {
+      evalDebounceTimer = null;
+      void runEvaluation();
+    }, delayMs);
+  }
+
   async function runEvaluation(overrideConfig?: SimConfig): Promise<void> {
+    if (evalDebounceTimer !== null) {
+      clearTimeout(evalDebounceTimer);
+      evalDebounceTimer = null;
+    }
     if (isDisposed || !catalog.value) {
       return;
     }
@@ -539,7 +555,10 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     return changed;
   }
 
-  async function applyEspnLeagueSettings(incoming: LeagueFormat): Promise<void> {
+  async function applyEspnLeagueSettings(
+    incoming: LeagueFormat,
+    incomingUserSlot?: number | null
+  ): Promise<void> {
     if (isDisposed || !incoming || typeof incoming !== 'object') {
       return;
     }
@@ -547,18 +566,29 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     espnLastSyncMs.value = Date.now();
     platform.value = 'espn';
 
-    if (JSON.stringify(incoming) === JSON.stringify(league.value)) {
+    const targetSlot =
+      typeof incomingUserSlot === 'number' &&
+      Number.isFinite(incomingUserSlot) &&
+      incomingUserSlot >= 0
+        ? incomingUserSlot
+        : draftState.value.userSlot;
+
+    const leagueSame = JSON.stringify(incoming) === JSON.stringify(league.value);
+    const slotSame = targetSlot === draftState.value.userSlot;
+    if (leagueSame && slotSame) {
       return;
     }
 
-    league.value = cloneLeague(incoming);
-    simConfig.value = syncSeatWeightsLength(simConfig.value, league.value.num_teams);
+    if (!leagueSame) {
+      league.value = cloneLeague(incoming);
+      simConfig.value = syncSeatWeightsLength(simConfig.value, league.value.num_teams);
+      initializedKey = '';
+    }
     draftState.value = reduceSetUserSlot(
       draftState.value,
-      draftState.value.userSlot,
+      targetSlot,
       league.value.num_teams
     );
-    initializedKey = '';
 
     try {
       await Promise.all([
@@ -582,6 +612,8 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     espnLastSyncMs.value = snapshot.timestampMs || Date.now();
     platform.value = 'espn';
 
+    let changed = false;
+
     // When switching to a new live ESPN draft room, exit any Replay session and clear old picks
     if (snapshot.draftId && draftState.value.draftId !== snapshot.draftId) {
       replaySession.value = null;
@@ -591,6 +623,23 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
         draftId: snapshot.draftId,
         picks: [],
       };
+      changed = true;
+    }
+
+    // Sync userSlot automatically from ESPN URL teamId + pickOrder
+    if (
+      typeof snapshot.userSlot === 'number' &&
+      Number.isFinite(snapshot.userSlot) &&
+      snapshot.userSlot >= 0 &&
+      snapshot.userSlot < league.value.num_teams &&
+      snapshot.userSlot !== draftState.value.userSlot
+    ) {
+      draftState.value = reduceSetUserSlot(
+        draftState.value,
+        snapshot.userSlot,
+        league.value.num_teams
+      );
+      changed = true;
     }
 
     const { events, unmatched } = normalizeEspnDomPicks(
@@ -600,7 +649,9 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
       league.value.num_teams
     );
 
-    let changed = applyAdapterPickEvents(snapshot.draftId, events);
+    if (applyAdapterPickEvents(snapshot.draftId, events)) {
+      changed = true;
+    }
 
     // Clear any previously unmatched notice whose pickNo is now resolved
     if (events.length > 0 && unmatchedNotices.value.length > 0) {
@@ -643,7 +694,8 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
       } catch (err) {
         errorBanner.value = err instanceof Error ? err.message : String(err);
       }
-      await runEvaluation();
+      // Debounce WASM evaluation during rapid mock auto-draft bursts so workers never backlog
+      scheduleEvaluation(250);
     }
   }
 
@@ -759,7 +811,33 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
         }
       }
 
-      // 2d. Auto-connect to active Sleeper or ESPN draft tab immediately on Side Panel open
+      // 3. Subscribe to cross-context chrome.storage.onChanged / localStorage events
+      if (unsubscribeStorage) {
+        unsubscribeStorage();
+      }
+      unsubscribeStorage = subscribeLocalChanges(applyExternalStorageChanges);
+
+      // 3b. Listen for direct ESPN runtime messages BEFORE requesting a snapshot (prevents race)
+      if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+        if (runtimeMessageListener) {
+          chrome.runtime.onMessage.removeListener(runtimeMessageListener);
+        }
+        runtimeMessageListener = (message: unknown) => {
+          if (!message || typeof message !== 'object') return;
+          const msg = message as Record<string, unknown>;
+          if (msg.type === 'ESPN_DRAFT_SNAPSHOT') {
+            void applyEspnSnapshot(msg as unknown as EspnDraftSnapshotMessage);
+          } else if (msg.type === 'ESPN_LEAGUE_SETTINGS') {
+            const settingsMsg = msg as unknown as EspnLeagueSettingsMessage;
+            if (settingsMsg.league) {
+              void applyEspnLeagueSettings(settingsMsg.league, settingsMsg.userSlot);
+            }
+          }
+        };
+        chrome.runtime.onMessage.addListener(runtimeMessageListener);
+      }
+
+      // 3c. Auto-connect to active Sleeper or ESPN draft tab immediately on Side Panel open
       if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
         try {
           const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -783,32 +861,6 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
         } catch {
           // Non-fatal if tab URL is restricted
         }
-      }
-
-      // 3. Subscribe to cross-context chrome.storage.onChanged / localStorage events
-      if (unsubscribeStorage) {
-        unsubscribeStorage();
-      }
-      unsubscribeStorage = subscribeLocalChanges(applyExternalStorageChanges);
-
-      // 3b. Listen for direct ESPN runtime messages while Side Panel is open
-      if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
-        if (runtimeMessageListener) {
-          chrome.runtime.onMessage.removeListener(runtimeMessageListener);
-        }
-        runtimeMessageListener = (message: unknown) => {
-          if (!message || typeof message !== 'object') return;
-          const msg = message as Record<string, unknown>;
-          if (msg.type === 'ESPN_DRAFT_SNAPSHOT') {
-            void applyEspnSnapshot(msg as unknown as EspnDraftSnapshotMessage);
-          } else if (msg.type === 'ESPN_LEAGUE_SETTINGS') {
-            const settingsMsg = msg as unknown as EspnLeagueSettingsMessage;
-            if (settingsMsg.league) {
-              void applyEspnLeagueSettings(settingsMsg.league);
-            }
-          }
-        };
-        chrome.runtime.onMessage.addListener(runtimeMessageListener);
       }
 
       // 4. Trigger initial WASM/worker pool evaluation
