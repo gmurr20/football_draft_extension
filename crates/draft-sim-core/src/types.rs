@@ -14,14 +14,12 @@ pub const POS_K: u8 = 4;
 pub const POS_DST: u8 = 5;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct ExternalIds {
     pub sleeper_id: Option<String>,
     pub espn_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct RawStatBlock {
     pub pass_yds: f32,
     pub pass_td: f32,
@@ -47,7 +45,6 @@ pub struct RawStatBlock {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct PlayerRecord {
     pub id: u16,
     pub name: String,
@@ -65,7 +62,6 @@ pub struct PlayerRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct Catalog {
     pub schema_version: u32,
     pub season: u32,
@@ -75,7 +71,6 @@ pub struct Catalog {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct RosterSlots {
     pub qb: u8,
     pub rb: u8,
@@ -103,7 +98,6 @@ impl RosterSlots {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct ScoringSettings {
     pub pass_yd_pts: f32,
     pub pass_td_pts: f32,
@@ -126,7 +120,6 @@ pub struct ScoringSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct KeeperDeclaration {
     pub team_slot: u8,
     pub round: u8,
@@ -135,7 +128,6 @@ pub struct KeeperDeclaration {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct LeagueFormat {
     pub schema_version: u32,
     pub league_id: String,
@@ -154,7 +146,6 @@ pub struct LeagueFormat {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub enum HandcuffMode {
     Neutral,
     Insurance,
@@ -163,7 +154,6 @@ pub enum HandcuffMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub enum ReachTag {
     ValueLock,
     JustifiedReach,
@@ -173,7 +163,6 @@ pub enum ReachTag {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct DraftPickRecord {
     pub pick_no: u16,
     pub round: u8,
@@ -184,7 +173,6 @@ pub struct DraftPickRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct DraftState {
     pub draft_id: String,
     pub user_slot: u8,
@@ -194,7 +182,6 @@ pub struct DraftState {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct SimConfig {
     pub num_rollouts: u32,
     pub season_draws_per_rollout: u8,
@@ -207,7 +194,6 @@ pub struct SimConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct PositionalDeltas {
     pub qb: f32,
     pub rb: f32,
@@ -220,7 +206,6 @@ pub struct PositionalDeltas {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct RecommendationCard {
     pub rank: u8,
     pub player_id: u16,
@@ -256,7 +241,6 @@ pub struct RecommendationCard {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct WatchlistEntry {
     pub player_id: u16,
     pub name: String,
@@ -269,8 +253,8 @@ pub struct WatchlistEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../extension/src/shared/generated.ts")]
 pub struct SimEvaluationOutput {
+    #[ts(type = "number")]
     pub state_seq: u64,
     pub current_pick_no: u16,
     pub current_round: u8,
@@ -280,4 +264,75 @@ pub struct SimEvaluationOutput {
     pub calibrated_waiver_ppg: [f32; NUM_POSITIONS],
     pub recommendations: Vec<RecommendationCard>,
     pub next_turn_watchlist: Vec<WatchlistEntry>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    #[test]
+    fn export_bindings() {
+        let decls: [String; 17] = [
+            ExternalIds::decl(),
+            RawStatBlock::decl(),
+            PlayerRecord::decl(),
+            Catalog::decl(),
+            RosterSlots::decl(),
+            ScoringSettings::decl(),
+            KeeperDeclaration::decl(),
+            LeagueFormat::decl(),
+            HandcuffMode::decl(),
+            ReachTag::decl(),
+            DraftPickRecord::decl(),
+            DraftState::decl(),
+            SimConfig::decl(),
+            PositionalDeltas::decl(),
+            RecommendationCard::decl(),
+            WatchlistEntry::decl(),
+            SimEvaluationOutput::decl(),
+        ];
+
+        let mut output = String::from(
+            "// This file was generated by [ts-rs](https://github.com/Aleph-Alpha/ts-rs). Do not edit this file manually.\n\n",
+        );
+
+        for (idx, decl) in decls.iter().enumerate() {
+            let trimmed = decl.trim();
+            assert!(
+                !trimmed.contains("import type"),
+                "Unexpected relative import in single-file export: {trimmed}"
+            );
+            if trimmed.starts_with("export ") {
+                output.push_str(trimmed);
+            } else {
+                output.push_str("export ");
+                output.push_str(trimmed);
+            }
+            output.push('\n');
+            if idx + 1 < decls.len() {
+                output.push('\n');
+            }
+        }
+
+        let out_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../extension/src/shared/generated.ts");
+        if let Some(parent) = out_path.parent() {
+            fs::create_dir_all(parent).expect("create extension/src/shared directory");
+        }
+        let needs_write = match fs::read_to_string(&out_path) {
+            Ok(existing) => existing != output,
+            Err(_) => true,
+        };
+        if needs_write {
+            fs::write(&out_path, &output).expect("write extension/src/shared/generated.ts");
+        }
+        assert!(
+            fs::metadata(&out_path)
+                .map(|m| m.len() > 0)
+                .unwrap_or(false),
+            "generated.ts must be non-empty"
+        );
+    }
 }
