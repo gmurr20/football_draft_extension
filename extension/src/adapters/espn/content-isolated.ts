@@ -27,6 +27,7 @@ import {
 
 const ESPN_ALLOWED_ORIGIN = 'https://fantasy.espn.com';
 const ESPN_WS_BRIDGE_TAG = 'DRAFT_COPILOT_ESPN_WS_V1';
+const ESPN_HTTP_SNAPSHOT_TAG = 'DRAFT_COPILOT_ESPN_HTTP_SNAPSHOT_V1';
 const ESPN_WS_READY_TAG = 'DRAFT_COPILOT_ESPN_WS_READY';
 const MUTATION_DEBOUNCE_MS = 100;
 
@@ -461,17 +462,23 @@ export function startEspnIsolatedObserver(): () => void {
     await resolveEspnPlayerNames(seasonId, numericIds);
 
     const resolved: RawEspnDomPick[] = [];
-    let seqPickNo = 1;
+    let maxKnownPickNo = 0;
+    for (const p of wsPicksByKey.values()) {
+      if (typeof p.pickNo === 'number' && p.pickNo > maxKnownPickNo) {
+        maxKnownPickNo = p.pickNo;
+      }
+    }
+    let nextSeqPickNo = maxKnownPickNo > 0 ? maxKnownPickNo + 1 : 1;
     for (const p of wsPicksByKey.values()) {
       const n = Number(p.espnPlayerId);
       const info = Number.isFinite(n) ? espnPlayerCache.get(n) : undefined;
+      const pickNo = typeof p.pickNo === 'number' && p.pickNo > 0 ? p.pickNo : nextSeqPickNo++;
       resolved.push({
         ...p,
-        pickNo: seqPickNo,
+        pickNo,
         playerName: p.playerName || info?.fullName || '',
         posTeamText: p.posTeamText || info?.posLabel || undefined,
       });
-      seqPickNo += 1;
     }
 
     if (resolved.length > 0) {
@@ -485,12 +492,56 @@ export function startEspnIsolatedObserver(): () => void {
     }
   };
 
+  const scheduleWsFlush = () => {
+    if (wsEmitTimer !== null) clearTimeout(wsEmitTimer);
+    wsEmitTimer = setTimeout(() => {
+      wsEmitTimer = null;
+      void flushWsPicks();
+    }, 150);
+  };
+
   const handleWindowMessage = (event: MessageEvent) => {
     if (event.source !== window) return;
     if (event.origin !== ESPN_ALLOWED_ORIGIN) return;
 
     const data = event.data as Record<string, unknown> | null;
     if (!data || typeof data !== 'object') return;
+
+    // Authoritative HTTP snapshot captured passively from ESPN's own draft-state load
+    if (data.tag === ESPN_HTTP_SNAPSHOT_TAG && Array.isArray(data.picks)) {
+      let added = false;
+      for (const raw of data.picks) {
+        if (!raw || typeof raw !== 'object') continue;
+        const item = raw as {
+          pickNo?: number | null;
+          round?: number | null;
+          teamSlot?: number | null;
+          playerId?: string;
+          isKeeper?: boolean;
+        };
+        const pidStr = typeof item.playerId === 'string' ? item.playerId.trim() : '';
+        const pidNum = Number(pidStr);
+        if (!pidStr || !Number.isFinite(pidNum) || pidNum === 0 || pidNum === -1) continue;
+
+        const existing = wsPicksByKey.get(pidStr);
+        if (!existing || (existing.pickNo === null && typeof item.pickNo === 'number')) {
+          wsPicksByKey.set(pidStr, {
+            pickNo: typeof item.pickNo === 'number' && item.pickNo > 0 ? item.pickNo : (existing?.pickNo ?? null),
+            round: typeof item.round === 'number' && item.round > 0 ? item.round : (existing?.round ?? null),
+            teamSlot: typeof item.teamSlot === 'number' ? item.teamSlot : (existing?.teamSlot ?? null),
+            playerName: existing?.playerName ?? '',
+            espnPlayerId: pidStr,
+            isKeeper: Boolean(item.isKeeper || existing?.isKeeper),
+          });
+          added = true;
+        }
+      }
+      if (added) {
+        scheduleWsFlush();
+      }
+      return;
+    }
+
     if (data.tag !== ESPN_WS_BRIDGE_TAG) return;
     if (typeof data.frame !== 'string') return;
 
@@ -537,11 +588,7 @@ export function startEspnIsolatedObserver(): () => void {
     }
 
     if (added) {
-      if (wsEmitTimer !== null) clearTimeout(wsEmitTimer);
-      wsEmitTimer = setTimeout(() => {
-        wsEmitTimer = null;
-        void flushWsPicks();
-      }, 150);
+      scheduleWsFlush();
     }
   };
 
