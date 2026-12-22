@@ -1,19 +1,26 @@
 //! Native CLI sharing `draft-sim-core` (`parallel` feature) for format discovery,
 //! `waiver_ppg` calibration, LP parity verification, and CRN parity checks.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use draft_sim_core::bitset::DraftMask;
+use draft_sim_core::bitset::{DraftMask, MAX_PLAYERS};
 use draft_sim_core::catalog::CompiledCatalog;
-use draft_sim_core::lineup::{calibrate_waiver_ppg, solve_week_lineup, PlayerLineupArrays};
+use draft_sim_core::lineup::{
+    calibrate_waiver_ppg, evaluate_roster_season, solve_week_lineup, PlayerLineupArrays,
+    PlayerSeasonArrays, SeasonEvalConfig,
+};
+use draft_sim_core::opponent;
 use draft_sim_core::prng::Rng;
-use draft_sim_core::rollout::evaluate_draft_state;
+use draft_sim_core::rollout::{evaluate_draft_state, pick_user_truth_player};
+use draft_sim_core::snake;
 use draft_sim_core::types::{
     Catalog, DraftState, HandcuffMode, LeagueFormat, RosterSlots, ScoringSettings, SimConfig,
     NUM_POSITIONS, POS_DST, POS_K, POS_QB, POS_RB, POS_TE, POS_WR,
 };
+use rayon::prelude::*;
 use serde::Serialize;
 
 #[derive(Debug, Parser)]
@@ -58,6 +65,23 @@ enum Commands {
         user_slot: Option<u8>,
         #[arg(long, default_value_t = 1)]
         state_seq: u64,
+    },
+    /// Run Pre-Draft Format Discovery simulating full drafts in parallel via rayon.
+    Discover {
+        #[arg(long, default_value = "data/sample-catalog.json")]
+        catalog: PathBuf,
+        #[arg(long, default_value = "data/leagues/espn-12tm-ppr-1k.json")]
+        league: PathBuf,
+        #[arg(long, default_value_t = 500)]
+        drafts: u32,
+        #[arg(long, default_value_t = 42)]
+        seed: u64,
+        #[arg(long)]
+        slot: Option<u8>,
+        #[arg(long, default_value_t = false)]
+        all_slots: bool,
+        #[arg(long)]
+        out_json: Option<PathBuf>,
     },
 }
 
@@ -421,6 +445,511 @@ fn run_crn_eval(
     Ok(())
 }
 
+const STREAM_DISCOVER_OPP: u64 = 0x4449_5343_4F56_0001;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BuildArchetypeSummary {
+    archetype: String,
+    count: u32,
+    share_pct: f32,
+    mean_expected_lineup_pts: f32,
+}
+
+#[derive(Debug, Serialize)]
+struct FlexPosSplitPct {
+    #[serde(rename = "RB")]
+    rb: f32,
+    #[serde(rename = "WR")]
+    wr: f32,
+    #[serde(rename = "TE")]
+    te: f32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiscoveryReport {
+    league_id: String,
+    num_teams: u8,
+    slot: u8,
+    drafts_simulated: u32,
+    seed: u64,
+    calibrated_waiver_ppg: [f32; NUM_POSITIONS],
+    winning_build_archetypes: Vec<BuildArchetypeSummary>,
+    flex_pos_split_pct: FlexPosSplitPct,
+    mean_season_lineup_pts: f32,
+    p10_pts: f32,
+    p90_pts: f32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MultiSlotDiscoveryReport {
+    league_id: String,
+    num_teams: u8,
+    drafts_per_slot: u32,
+    total_drafts_simulated: u32,
+    seed: u64,
+    calibrated_waiver_ppg: [f32; NUM_POSITIONS],
+    winning_build_archetypes: Vec<BuildArchetypeSummary>,
+    flex_pos_split_pct: FlexPosSplitPct,
+    mean_season_lineup_pts: f32,
+    p10_pts: f32,
+    p90_pts: f32,
+    slots: Vec<DiscoveryReport>,
+}
+
+struct SingleDraftOutcome {
+    archetype: String,
+    expected_lineup_pts: f32,
+    flex_pos_starts: [u32; 3],
+}
+
+#[inline]
+fn pos_code(pos_id: u8) -> &'static str {
+    match pos_id {
+        POS_QB => "QB",
+        POS_RB => "RB",
+        POS_WR => "WR",
+        POS_TE => "TE",
+        POS_K => "K",
+        POS_DST => "DST",
+        _ => "FLEX",
+    }
+}
+
+#[inline]
+fn round_decimals(v: f64, decimals: i32) -> f32 {
+    if !v.is_finite() {
+        return 0.0;
+    }
+    let scale = 10f64.powi(decimals);
+    ((v * scale).round() / scale) as f32
+}
+
+fn sorted_percentile(sorted: &[f32], q: f32) -> f32 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    if sorted.len() == 1 {
+        return sorted[0];
+    }
+    let pos = q.clamp(0.0, 1.0) * ((sorted.len() - 1) as f32);
+    let lo = pos.floor() as usize;
+    let hi = pos.ceil() as usize;
+    if lo == hi {
+        sorted[lo]
+    } else {
+        let frac = pos - (lo as f32);
+        sorted[lo] + frac * (sorted[hi] - sorted[lo])
+    }
+}
+
+fn aggregate_outcomes(
+    outcomes: &[SingleDraftOutcome],
+) -> (Vec<BuildArchetypeSummary>, FlexPosSplitPct, f32, f32, f32) {
+    let total_drafts = outcomes.len().max(1);
+    let mut arch_map: BTreeMap<&str, (u32, f64)> = BTreeMap::new();
+    let mut flex_totals = [0u64; 3];
+    let mut scores: Vec<f32> = Vec::with_capacity(outcomes.len());
+    let mut sum_scores = 0.0f64;
+
+    for o in outcomes {
+        let entry = arch_map.entry(o.archetype.as_str()).or_insert((0, 0.0));
+        entry.0 += 1;
+        entry.1 += o.expected_lineup_pts as f64;
+        for i in 0..3 {
+            flex_totals[i] += o.flex_pos_starts[i] as u64;
+        }
+        scores.push(o.expected_lineup_pts);
+        sum_scores += o.expected_lineup_pts as f64;
+    }
+
+    let mut archetypes: Vec<BuildArchetypeSummary> = arch_map
+        .into_iter()
+        .map(|(arch, (count, sum_pts))| BuildArchetypeSummary {
+            archetype: arch.to_string(),
+            count,
+            share_pct: round_decimals((count as f64 / total_drafts as f64) * 100.0, 2),
+            mean_expected_lineup_pts: round_decimals(sum_pts / (count as f64), 3),
+        })
+        .collect();
+
+    archetypes.sort_by(|a, b| {
+        b.count
+            .cmp(&a.count)
+            .then_with(|| b.mean_expected_lineup_pts.total_cmp(&a.mean_expected_lineup_pts))
+            .then_with(|| a.archetype.cmp(&b.archetype))
+    });
+    archetypes.truncate(5);
+
+    let flex_sum = flex_totals[0] + flex_totals[1] + flex_totals[2];
+    let flex_pos_split_pct = if flex_sum > 0 {
+        let denom = flex_sum as f64;
+        FlexPosSplitPct {
+            rb: round_decimals((flex_totals[0] as f64 / denom) * 100.0, 2),
+            wr: round_decimals((flex_totals[1] as f64 / denom) * 100.0, 2),
+            te: round_decimals((flex_totals[2] as f64 / denom) * 100.0, 2),
+        }
+    } else {
+        FlexPosSplitPct {
+            rb: 0.0,
+            wr: 0.0,
+            te: 0.0,
+        }
+    };
+
+    scores.sort_unstable_by(|a, b| a.total_cmp(b));
+    let mean_pts = round_decimals(sum_scores / (total_drafts as f64), 3);
+    let p10_pts = round_decimals(sorted_percentile(&scores, 0.10) as f64, 3);
+    let p90_pts = round_decimals(sorted_percentile(&scores, 0.90) as f64, 3);
+
+    (archetypes, flex_pos_split_pct, mean_pts, p10_pts, p90_pts)
+}
+
+fn simulate_slot_drafts(
+    compiled: &CompiledCatalog,
+    league: &LeagueFormat,
+    prelocked: &snake::PrelockedKeepers,
+    base_pos_counts: &[[u8; NUM_POSITIONS]],
+    host_ranks: &[f32],
+    waiver_ppg: [f32; NUM_POSITIONS],
+    user_slot: u8,
+    drafts: u32,
+    seed: u64,
+) -> Vec<SingleDraftOutcome> {
+    let num_teams = (league.num_teams as usize).max(1);
+    let total_rounds = league.roster_slots.total_rounds();
+    let total_picks = num_teams * total_rounds;
+    let is_snake = snake::is_snake_draft(&league.draft_type);
+    let user_slot_usize = (user_slot as usize).min(num_teams.saturating_sub(1));
+    let slot_seed = seed ^ ((user_slot as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+
+    let season_arrays = PlayerSeasonArrays {
+        lineup: PlayerLineupArrays {
+            pos_id: &compiled.pos_id,
+            bye_week: &compiled.bye_week,
+            starter_id: &compiled.starter_id,
+            base_ppg: &compiled.base_ppg,
+            contingent_ppg: &compiled.contingent_ppg,
+        },
+        ceiling_ppg: &compiled.ceiling_ppg,
+        injury_prob: &compiled.injury_prob,
+        breakout_prob: &compiled.breakout_prob,
+    };
+
+    (0..drafts)
+        .into_par_iter()
+        .map(|draft_idx| {
+            let mut mask = prelocked.drafted_mask;
+            let mut team_rosters = prelocked.team_rosters.clone();
+            let mut team_pos_counts = base_pos_counts.to_vec();
+            let mut early_rounds: [Option<u8>; 4] = [None; 4];
+
+            for pick_idx in 0..total_picks {
+                let (round_0, slot) = snake::slot_for_pick(
+                    pick_idx,
+                    num_teams,
+                    is_snake,
+                    league.third_round_reversal,
+                );
+
+                if let Some(keeper_pid) = prelocked.keeper_pick_map[pick_idx] {
+                    if slot == user_slot_usize && round_0 < 4 {
+                        let idx = keeper_pid as usize;
+                        if idx < compiled.num_players {
+                            early_rounds[round_0] = Some(compiled.pos_id[idx]);
+                        }
+                    }
+                    continue;
+                }
+
+                let picked = if slot == user_slot_usize {
+                    pick_user_truth_player(
+                        &mask,
+                        &team_rosters[user_slot_usize],
+                        compiled,
+                        &league.roster_slots,
+                        waiver_ppg,
+                        0.15,
+                        None,
+                    )
+                } else {
+                    let mut rng = Rng::from_crn_key(
+                        slot_seed,
+                        draft_idx as u64,
+                        STREAM_DISCOVER_OPP,
+                        pick_idx as u64,
+                    );
+                    opponent::pick_opponent_player(
+                        &mask,
+                        compiled,
+                        host_ranks,
+                        0.50,
+                        &team_pos_counts[slot],
+                        &league.roster_slots,
+                        round_0,
+                        total_rounds,
+                        &mut rng,
+                    )
+                };
+
+                if let Some(pid) = picked {
+                    let idx = pid as usize;
+                    mask.insert(idx);
+                    team_rosters[slot].push(pid);
+                    let pos = compiled.pos_id[idx] as usize;
+                    if pos < NUM_POSITIONS {
+                        team_pos_counts[slot][pos] = team_pos_counts[slot][pos].saturating_add(1);
+                    }
+                    if slot == user_slot_usize && round_0 < 4 {
+                        early_rounds[round_0] = Some(compiled.pos_id[idx]);
+                    }
+                }
+            }
+
+            let eval = evaluate_roster_season(
+                &team_rosters[user_slot_usize],
+                &season_arrays,
+                &SeasonEvalConfig {
+                    num_weeks: league.num_weeks,
+                    week_weights: &league.week_weights,
+                    roster_slots: league.roster_slots,
+                    waiver_ppg,
+                    lambda_bpa: 0.15,
+                    handcuff_mode: HandcuffMode::Neutral,
+                    season_draws: 2,
+                    seed: slot_seed,
+                    rollout_idx: draft_idx,
+                },
+            );
+
+            let archetype = early_rounds
+                .iter()
+                .filter_map(|p| p.map(pos_code))
+                .collect::<Vec<_>>()
+                .join("-");
+
+            SingleDraftOutcome {
+                archetype,
+                expected_lineup_pts: eval.expected_lineup_pts,
+                flex_pos_starts: eval.flex_pos_starts,
+            }
+        })
+        .collect()
+}
+
+fn print_discovery_summary(
+    league: &LeagueFormat,
+    slot_label: &str,
+    drafts_simulated: u32,
+    seed: u64,
+    waiver_ppg: [f32; NUM_POSITIONS],
+    archetypes: &[BuildArchetypeSummary],
+    flex_split: &FlexPosSplitPct,
+    mean_pts: f32,
+    p10_pts: f32,
+    p90_pts: f32,
+) {
+    eprintln!("=== Draft Copilot Pre-Draft Format Discovery ===");
+    eprintln!(
+        "League: {} ({}) | Teams: {} | Slot: {} | Drafts: {} | Seed: {}",
+        league.name, league.league_id, league.num_teams, slot_label, drafts_simulated, seed
+    );
+    eprintln!(
+        "Calibrated Waiver PPG [QB, RB, WR, TE, K, DST]: [{:.2}, {:.2}, {:.2}, {:.2}, {:.2}, {:.2}]",
+        waiver_ppg[0], waiver_ppg[1], waiver_ppg[2], waiver_ppg[3], waiver_ppg[4], waiver_ppg[5]
+    );
+    eprintln!(
+        "Season Lineup PPG J(R): mean={:.3} | p10={:.3} | p90={:.3}",
+        mean_pts, p10_pts, p90_pts
+    );
+    eprintln!(
+        "Weekly FLEX Start Split: RB={:.2}% | WR={:.2}% | TE={:.2}%",
+        flex_split.rb, flex_split.wr, flex_split.te
+    );
+    eprintln!("Top Early-Round (R1-R4) Winning Build Archetypes:");
+    for (rank, arch) in archetypes.iter().enumerate() {
+        eprintln!(
+            "  {}. {:<16} {:>4} ({:>5.2}%) | mean J(R) = {:.3} PPG",
+            rank + 1,
+            arch.archetype,
+            arch.count,
+            arch.share_pct,
+            arch.mean_expected_lineup_pts
+        );
+    }
+}
+
+fn run_discover(
+    catalog_path: &PathBuf,
+    league_path: &PathBuf,
+    drafts: u32,
+    seed: u64,
+    slot_arg: Option<u8>,
+    all_slots: bool,
+    out_json: Option<&PathBuf>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let cat_raw = fs::read_to_string(catalog_path)?;
+    let lg_raw = fs::read_to_string(league_path)?;
+    let catalog: Catalog = serde_json::from_str(&cat_raw)?;
+    let league: LeagueFormat = serde_json::from_str(&lg_raw)?;
+
+    let drafts = drafts.max(1);
+    let compiled = CompiledCatalog::compile(&catalog, &league);
+    let num_teams = (league.num_teams as usize).max(1);
+    let player_limit = compiled.num_players.min(MAX_PLAYERS);
+    let prelocked = snake::prelock_keepers(&league, player_limit);
+
+    let mut base_pos_counts = vec![[0u8; NUM_POSITIONS]; num_teams];
+    for (slot, roster) in prelocked.team_rosters.iter().enumerate() {
+        for &pid in roster {
+            let idx = pid as usize;
+            if idx < compiled.num_players {
+                let pos = compiled.pos_id[idx] as usize;
+                if pos < NUM_POSITIONS {
+                    base_pos_counts[slot][pos] = base_pos_counts[slot][pos].saturating_add(1);
+                }
+            }
+        }
+    }
+
+    let raw_waiver = calibrate_waiver_ppg(
+        &compiled.pos_id,
+        &compiled.base_ppg,
+        &compiled.consensus_adp,
+        league.num_teams,
+        &league.roster_slots,
+        &prelocked.drafted_mask,
+    );
+    let mut calibrated_waiver_ppg = [0.0f32; NUM_POSITIONS];
+    for i in 0..NUM_POSITIONS {
+        calibrated_waiver_ppg[i] = round_decimals(raw_waiver[i] as f64, 3);
+    }
+    let host_ranks = compiled.host_ranks(&[]);
+
+    let json_output = if all_slots {
+        let mut slot_reports = Vec::with_capacity(num_teams);
+        let mut all_outcomes = Vec::with_capacity(num_teams * (drafts as usize));
+
+        for s in 0..league.num_teams {
+            let outcomes = simulate_slot_drafts(
+                &compiled,
+                &league,
+                &prelocked,
+                &base_pos_counts,
+                &host_ranks,
+                raw_waiver,
+                s,
+                drafts,
+                seed,
+            );
+            let (archetypes, flex_split, mean_pts, p10_pts, p90_pts) =
+                aggregate_outcomes(&outcomes);
+            slot_reports.push(DiscoveryReport {
+                league_id: league.league_id.clone(),
+                num_teams: league.num_teams,
+                slot: s,
+                drafts_simulated: drafts,
+                seed,
+                calibrated_waiver_ppg,
+                winning_build_archetypes: archetypes,
+                flex_pos_split_pct: flex_split,
+                mean_season_lineup_pts: mean_pts,
+                p10_pts,
+                p90_pts,
+            });
+            all_outcomes.extend(outcomes);
+        }
+
+        let (archetypes, flex_split, mean_pts, p10_pts, p90_pts) =
+            aggregate_outcomes(&all_outcomes);
+        let total_drafts = drafts * (league.num_teams as u32);
+        print_discovery_summary(
+            &league,
+            &format!("all (0..{})", league.num_teams.saturating_sub(1)),
+            total_drafts,
+            seed,
+            calibrated_waiver_ppg,
+            &archetypes,
+            &flex_split,
+            mean_pts,
+            p10_pts,
+            p90_pts,
+        );
+
+        let report = MultiSlotDiscoveryReport {
+            league_id: league.league_id.clone(),
+            num_teams: league.num_teams,
+            drafts_per_slot: drafts,
+            total_drafts_simulated: total_drafts,
+            seed,
+            calibrated_waiver_ppg,
+            winning_build_archetypes: archetypes,
+            flex_pos_split_pct: flex_split,
+            mean_season_lineup_pts: mean_pts,
+            p10_pts,
+            p90_pts,
+            slots: slot_reports,
+        };
+        serde_json::to_string_pretty(&report)?
+    } else {
+        let user_slot = slot_arg
+            .unwrap_or(league.default_user_slot)
+            .min(league.num_teams.saturating_sub(1));
+        let outcomes = simulate_slot_drafts(
+            &compiled,
+            &league,
+            &prelocked,
+            &base_pos_counts,
+            &host_ranks,
+            raw_waiver,
+            user_slot,
+            drafts,
+            seed,
+        );
+        let (archetypes, flex_split, mean_pts, p10_pts, p90_pts) = aggregate_outcomes(&outcomes);
+        print_discovery_summary(
+            &league,
+            &format!("{user_slot} (pick #{})", user_slot + 1),
+            drafts,
+            seed,
+            calibrated_waiver_ppg,
+            &archetypes,
+            &flex_split,
+            mean_pts,
+            p10_pts,
+            p90_pts,
+        );
+
+        let report = DiscoveryReport {
+            league_id: league.league_id.clone(),
+            num_teams: league.num_teams,
+            slot: user_slot,
+            drafts_simulated: drafts,
+            seed,
+            calibrated_waiver_ppg,
+            winning_build_archetypes: archetypes,
+            flex_pos_split_pct: flex_split,
+            mean_season_lineup_pts: mean_pts,
+            p10_pts,
+            p90_pts,
+        };
+        serde_json::to_string_pretty(&report)?
+    };
+
+    if let Some(path) = out_json {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+        fs::write(path, format!("{json_output}\n"))?;
+    }
+    println!("{json_output}");
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     match cli.command {
@@ -456,6 +985,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state_seq,
         } => {
             run_crn_eval(&catalog, &league, seed, rollouts, user_slot, state_seq)?;
+        }
+        Commands::Discover {
+            catalog,
+            league,
+            drafts,
+            seed,
+            slot,
+            all_slots,
+            out_json,
+        } => {
+            run_discover(
+                &catalog,
+                &league,
+                drafts,
+                seed,
+                slot,
+                all_slots,
+                out_json.as_ref(),
+            )?;
         }
     }
     Ok(())

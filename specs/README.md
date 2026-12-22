@@ -9,13 +9,13 @@ This directory holds executable **Spec-Driven Development (SDD)** specifications
 
 ## Specification Index
 
-| Spec File | Subsystem | Phases | Requirement Prefix |
-|---|---|---|---|
-| [01-sim-core.spec.md](file:///Users/gregmurray/Documents/git/football_draft_extension/specs/01-sim-core.spec.md) | Pure Rust Simulation Kernel (`draft-sim-core`) | Phase 1 | `REQ-CORE-*` |
-| [02-wasm-worker-pool.spec.md](file:///Users/gregmurray/Documents/git/football_draft_extension/specs/02-wasm-worker-pool.spec.md) | WASM Wrapper, Web Worker Pool & TS Fallback | Phase 2 | `REQ-WASM-*` |
-| [03-sidepanel-cockpit.spec.md](file:///Users/gregmurray/Documents/git/football_draft_extension/specs/03-sidepanel-cockpit.spec.md) | MV3 Side Panel UI, Storage & Manual Draft Mode | Phase 3 | `REQ-UI-*` |
-| [04-platform-adapters.spec.md](file:///Users/gregmurray/Documents/git/football_draft_extension/specs/04-platform-adapters.spec.md) | Sleeper Live Poller & ESPN DOM/WS Adapters | Phases 4–5 | `REQ-ADP-*` |
-| [05-offline-prep-cli.spec.md](file:///Users/gregmurray/Documents/git/football_draft_extension/specs/05-offline-prep-cli.spec.md) | Offline Catalog Builder, LP Parity & `draft-cli` | Phase 6 | `REQ-CLI-*` |
+| Spec File | Subsystem | Phases | Requirement Prefix | Status |
+|---|---|---|---|---|
+| [01-sim-core.spec.md](file:///Users/gregmurray/Documents/git/football_draft_extension/specs/01-sim-core.spec.md) | Pure Rust Simulation Kernel (`draft-sim-core`) | Phase 1 | `REQ-CORE-*` | Complete (Verified) |
+| [02-wasm-worker-pool.spec.md](file:///Users/gregmurray/Documents/git/football_draft_extension/specs/02-wasm-worker-pool.spec.md) | WASM Wrapper, Web Worker Pool & TS Fallback | Phase 2 | `REQ-WASM-*` | Complete (Verified) |
+| [03-sidepanel-cockpit.spec.md](file:///Users/gregmurray/Documents/git/football_draft_extension/specs/03-sidepanel-cockpit.spec.md) | MV3 Side Panel UI, Storage & Manual Draft Mode | Phase 3 | `REQ-UI-*` | Complete (Verified) |
+| [04-platform-adapters.spec.md](file:///Users/gregmurray/Documents/git/football_draft_extension/specs/04-platform-adapters.spec.md) | Sleeper Live Poller & ESPN DOM/WS Adapters | Phases 4–5 | `REQ-ADP-*` | Complete (Verified) |
+| [05-offline-prep-cli.spec.md](file:///Users/gregmurray/Documents/git/football_draft_extension/specs/05-offline-prep-cli.spec.md) | Offline Catalog Builder, LP Parity & `draft-cli` | Phase 6 | `REQ-CLI-*` | Complete (Verified) |
 
 ## Contract Schemas
 

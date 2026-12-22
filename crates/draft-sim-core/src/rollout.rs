@@ -425,7 +425,7 @@ fn score_truth_marginal_value(
 
 /// Select the available player maximizing fast Truth marginal value for a future user turn.
 /// Optionally excludes `exclude_player` (used in survival and conditional fallback rollouts).
-fn pick_user_truth_player(
+pub fn pick_user_truth_player(
     available: &DraftMask,
     user_roster: &[u16],
     compiled: &CompiledCatalog,

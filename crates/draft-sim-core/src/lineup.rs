@@ -117,6 +117,8 @@ pub struct WeekLineupResult {
     pub breakdown: PositionalBreakdown,
     /// Standalone subtotal scored by `SUPERFLEX` slots (already included in `breakdown.flex`).
     pub superflex_pts: f32,
+    /// Count of weekly `FLEX` starts won by `[RB, WR, TE]`.
+    pub flex_pos_starts: [u8; 3],
 }
 
 /// Configuration for [`evaluate_roster_season`].
@@ -158,6 +160,8 @@ pub struct SeasonEvalResult {
     pub p90_pts: f32,
     /// Expected weighted average weekly per-slot positional breakdown.
     pub pos_breakdown: PositionalBreakdown,
+    /// Total weekly `FLEX` starts won by `[RB, WR, TE]` across all evaluated draws and weeks.
+    pub flex_pos_starts: [u32; 3],
 }
 
 #[inline]
@@ -302,7 +306,17 @@ fn solve_week_lineup_impl(
     let flex_waiver = waiver[POS_RB as usize]
         .max(waiver[POS_WR as usize])
         .max(waiver[POS_TE as usize]);
+    let flex_waiver_idx = if waiver[POS_WR as usize] >= waiver[POS_RB as usize]
+        && waiver[POS_WR as usize] >= waiver[POS_TE as usize]
+    {
+        1usize
+    } else if waiver[POS_RB as usize] >= waiver[POS_TE as usize] {
+        0usize
+    } else {
+        2usize
+    };
     let mut flex_pts = 0.0f64;
+    let mut flex_pos_starts = [0u8; 3];
     const FLEX_ELIGIBLE: [usize; 3] = [POS_RB as usize, POS_WR as usize, POS_TE as usize];
 
     for _ in 0..(slots.flex as usize) {
@@ -321,8 +335,15 @@ fn solve_week_lineup_impl(
         if let Some(pos) = best_pos {
             flex_pts += best_score as f64;
             used[pos] += 1;
+            let flex_idx = match pos as u8 {
+                POS_RB => 0,
+                POS_WR => 1,
+                _ => 2,
+            };
+            flex_pos_starts[flex_idx] = flex_pos_starts[flex_idx].saturating_add(1);
         } else {
             flex_pts += flex_waiver as f64;
+            flex_pos_starts[flex_waiver_idx] = flex_pos_starts[flex_waiver_idx].saturating_add(1);
         }
     }
 
@@ -380,6 +401,7 @@ fn solve_week_lineup_impl(
         total_pts: sanitize_finite(total_pts_f64 as f32),
         breakdown,
         superflex_pts: sanitize_finite(superflex_pts as f32),
+        flex_pos_starts,
     }
 }
 
@@ -857,6 +879,7 @@ pub fn evaluate_roster_season(
     let mut sum_no_cuff = 0.0f32;
     let mut sum_full = 0.0f32;
     let mut acc_breakdown = PositionalBreakdown::default();
+    let mut total_flex_pos_starts = [0u32; 3];
 
     let deterministic_healthy_only = config.season_draws == 0;
 
@@ -924,6 +947,9 @@ pub fn evaluate_roster_season(
             season_no_cuff += weight * res_no_cuff.total_pts;
             season_full += weight * res_full.total_pts;
             season_breakdown.add_weighted(&res_full.breakdown, weight);
+            for i in 0..3 {
+                total_flex_pos_starts[i] += res_full.flex_pos_starts[i] as u32;
+            }
         }
 
         let avg_starters = season_starters_only * inv_total_weight;
@@ -968,6 +994,7 @@ pub fn evaluate_roster_season(
         p10_pts,
         p90_pts,
         pos_breakdown: acc_breakdown,
+        flex_pos_starts: total_flex_pos_starts,
     }
 }
 

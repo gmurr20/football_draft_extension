@@ -141,6 +141,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "draft-sim-core",
+ "rayon",
  "serde",
  "serde_json",
 ]

@@ -116,7 +116,7 @@ for js_file in dist.rglob("*.js"):
 print(f"  OK: dist/manifest.json valid (side_panel -> {side_panel_rel})")
 PY
 
-if [[ "$PHASE" == "phase1" || "$PHASE" == "phase2" || "$PHASE" == "phase3" || "$PHASE" == "phase4" || "$PHASE" == "phase5" ]]; then
+if [[ "$PHASE" == "phase1" || "$PHASE" == "phase2" || "$PHASE" == "phase3" || "$PHASE" == "phase4" || "$PHASE" == "phase5" || "$PHASE" == "phase6" || "$PHASE" == "all" ]]; then
   # Phase 1.1: Rust workspace unit & parity test suite
   echo "[Phase 1: 1/3] Running cargo test --workspace..."
   cargo test --workspace
@@ -135,7 +135,7 @@ if [[ "$PHASE" == "phase1" || "$PHASE" == "phase2" || "$PHASE" == "phase3" || "$
   python3 python-prep/verify_lp_parity.py
 fi
 
-if [[ "$PHASE" == "phase2" || "$PHASE" == "phase3" || "$PHASE" == "phase4" || "$PHASE" == "phase5" ]]; then
+if [[ "$PHASE" == "phase2" || "$PHASE" == "phase3" || "$PHASE" == "phase4" || "$PHASE" == "phase5" || "$PHASE" == "phase6" || "$PHASE" == "all" ]]; then
   # Phase 2.1: Build release WASM on stable Rust
   echo "[Phase 2: 1/4] Building release WASM (wasm-pack --target web --release)..."
   wasm-pack build crates/draft-sim-wasm --target web --release --out-dir ../../extension/src/wasm
@@ -200,7 +200,7 @@ print(
 PY
 fi
 
-if [[ "$PHASE" == "phase3" || "$PHASE" == "phase4" || "$PHASE" == "phase5" ]]; then
+if [[ "$PHASE" == "phase3" || "$PHASE" == "phase4" || "$PHASE" == "phase5" || "$PHASE" == "phase6" || "$PHASE" == "all" ]]; then
   # Phase 3.1: Full 16-round manual draft, persistence, catalog import & 3-card invariant check
   echo "[Phase 3: 1/2] Running Phase 3 manual draft, persistence & 3-card verification..."
   node scripts/test-phase3-manual-draft.mjs
@@ -239,9 +239,61 @@ PY
   echo "  OK: Side Panel HTML check completed"
 fi
 
-if [[ "$PHASE" == "phase4" || "$PHASE" == "phase5" ]]; then
+if [[ "$PHASE" == "phase4" || "$PHASE" == "phase5" || "$PHASE" == "phase6" || "$PHASE" == "all" ]]; then
   echo "[Phase 4-5: 1/1] Running Sleeper, ESPN & Replay Playground verification (scripts/test-phase45-adapters-replay.mjs)..."
   node scripts/test-phase45-adapters-replay.mjs
+fi
+
+if [[ "$PHASE" == "phase6" || "$PHASE" == "all" ]]; then
+  echo "[Phase 6: 1/2] Running Pre-Draft Format Discovery (500 drafts, seed=42)..."
+  DISCOVER_RUN1="$(cargo run --release -q -p draft-cli -- discover --catalog data/sample-catalog.json --league data/leagues/espn-12tm-ppr-1k.json --drafts 500 --seed 42)"
+  echo "[Phase 6: 2/2] Verifying deterministic reproducibility and report invariants..."
+  DISCOVER_RUN2="$(cargo run --release -q -p draft-cli -- discover --catalog data/sample-catalog.json --league data/leagues/espn-12tm-ppr-1k.json --drafts 500 --seed 42 2>/dev/null)"
+  if [[ "$DISCOVER_RUN1" != "$DISCOVER_RUN2" ]]; then
+    echo "FAIL: draft-cli discover is non-deterministic across identical --seed 42 runs!" >&2
+    exit 1
+  fi
+  python3 - "$DISCOVER_RUN1" <<'PY'
+import json
+import math
+import sys
+
+report = json.loads(sys.argv[1])
+assert report["leagueId"] == "espn-12tm-ppr-1k", f"Unexpected leagueId: {report['leagueId']}"
+assert report["numTeams"] == 12
+assert report["draftsSimulated"] == 500
+assert report["seed"] == 42
+
+waiver = report["calibratedWaiverPpg"]
+assert isinstance(waiver, list) and len(waiver) == 6, f"Invalid calibratedWaiverPpg: {waiver}"
+for idx, val in enumerate(waiver):
+    assert isinstance(val, (int, float)) and math.isfinite(val) and val > 0.0, f"Invalid waiver_ppg[{idx}]={val}"
+
+archs = report["winningBuildArchetypes"]
+assert isinstance(archs, list) and 1 <= len(archs) <= 5, f"Invalid winningBuildArchetypes: {archs}"
+for a in archs:
+    assert isinstance(a["archetype"], str) and len(a["archetype"]) > 0
+    assert a["count"] > 0 and a["sharePct"] > 0.0
+    assert math.isfinite(a["meanExpectedLineupPts"]) and a["meanExpectedLineupPts"] > 0.0
+
+flex = report["flexPosSplitPct"]
+for pos in ("RB", "WR", "TE"):
+    assert pos in flex and math.isfinite(flex[pos]) and flex[pos] >= 0.0, f"Invalid flexPosSplitPct[{pos}]"
+flex_sum = flex["RB"] + flex["WR"] + flex["TE"]
+assert abs(flex_sum - 100.0) <= 0.1, f"flexPosSplitPct does not sum to ~100%: {flex} (sum={flex_sum})"
+
+mean_pts = report["meanSeasonLineupPts"]
+p10 = report["p10Pts"]
+p90 = report["p90Pts"]
+assert all(math.isfinite(x) and x > 0.0 for x in (mean_pts, p10, p90))
+assert p10 <= mean_pts <= p90, f"Invalid quantile ordering: p10={p10}, mean={mean_pts}, p90={p90}"
+
+print(
+    f"  OK: Deterministic 500-draft discovery verified (mean={mean_pts:.2f} PPG, "
+    f"p10={p10:.2f}, p90={p90:.2f}, FLEX RB={flex['RB']:.1f}%/WR={flex['WR']:.1f}%/TE={flex['TE']:.1f}%, "
+    f"top archetype={archs[0]['archetype']} @ {archs[0]['sharePct']:.1f}%)"
+)
+PY
 fi
 
 echo "========================================================"
