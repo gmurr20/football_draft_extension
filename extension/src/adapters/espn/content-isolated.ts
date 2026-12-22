@@ -27,6 +27,7 @@ import {
 
 const ESPN_ALLOWED_ORIGIN = 'https://fantasy.espn.com';
 const ESPN_WS_BRIDGE_TAG = 'DRAFT_COPILOT_ESPN_WS_V1';
+const ESPN_WS_READY_TAG = 'DRAFT_COPILOT_ESPN_WS_READY';
 const MUTATION_DEBOUNCE_MS = 100;
 
 export interface EspnDraftContext {
@@ -422,7 +423,45 @@ export function startEspnIsolatedObserver(): () => void {
     });
   }
 
-  // Listen for validated optional passive WS frames from `content-main.ts`
+  // Listen for validated passive WS frames from `content-main.ts` and resolve ESPN playerIds -> names
+  const wsPicksByKey = new Map<string, RawEspnDomPick>();
+  let wsEmitTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flushWsPicks = async () => {
+    if (wsPicksByKey.size === 0) return;
+    const seasonId = context.seasonId ?? new Date().getFullYear();
+    const numericIds: number[] = [];
+    for (const p of wsPicksByKey.values()) {
+      const n = Number(p.espnPlayerId);
+      if (Number.isFinite(n) && n !== 0) numericIds.push(n);
+    }
+    await resolveEspnPlayerNames(seasonId, numericIds);
+
+    const resolved: RawEspnDomPick[] = [];
+    let seqPickNo = 1;
+    for (const p of wsPicksByKey.values()) {
+      const n = Number(p.espnPlayerId);
+      const info = Number.isFinite(n) ? espnPlayerCache.get(n) : undefined;
+      resolved.push({
+        ...p,
+        pickNo: p.pickNo ?? seqPickNo,
+        playerName: p.playerName || info?.fullName || '',
+        posTeamText: p.posTeamText || info?.posLabel || undefined,
+      });
+      seqPickNo += 1;
+    }
+
+    if (resolved.length > 0) {
+      sendRuntimeMessageSafe({
+        type: 'ESPN_DRAFT_SNAPSHOT',
+        draftId: context.draftId,
+        rawPicks: resolved,
+        rawQueue: [],
+        timestampMs: Date.now(),
+      });
+    }
+  };
+
   const handleWindowMessage = (event: MessageEvent) => {
     if (event.source !== window) return;
     if (event.origin !== ESPN_ALLOWED_ORIGIN) return;
@@ -432,18 +471,47 @@ export function startEspnIsolatedObserver(): () => void {
     if (data.tag !== ESPN_WS_BRIDGE_TAG) return;
     if (typeof data.frame !== 'string') return;
 
-    const parsed = parseEspnWsPickFrame(data.frame);
-    if (!parsed) return;
+    // Support multi-line catch-up bursts separated by newlines
+    const lines = data.frame.split(/\r?\n/);
+    let added = false;
+    for (const line of lines) {
+      const parsed = parseEspnWsPickFrame(line);
+      if (!parsed || !parsed.playerId) continue;
 
-    sendRuntimeMessageSafe({
-      type: 'ESPN_WS_PICK_FRAME',
-      draftId: context.draftId,
-      frame: parsed,
-      timestampMs: Date.now(),
-    });
+      const key = `${parsed.pickNo ?? 'seq'}:${parsed.playerId}`;
+      if (!wsPicksByKey.has(key)) {
+        wsPicksByKey.set(key, {
+          pickNo: parsed.pickNo ?? null,
+          round: null,
+          teamSlot: parsed.teamSlot ?? null,
+          playerName: '',
+          espnPlayerId: parsed.playerId,
+          isKeeper: false,
+        });
+        added = true;
+      }
+
+      sendRuntimeMessageSafe({
+        type: 'ESPN_WS_PICK_FRAME',
+        draftId: context.draftId,
+        frame: parsed,
+        timestampMs: Date.now(),
+      });
+    }
+
+    if (added) {
+      if (wsEmitTimer !== null) clearTimeout(wsEmitTimer);
+      wsEmitTimer = setTimeout(() => {
+        wsEmitTimer = null;
+        void flushWsPicks();
+      }, 150);
+    }
   };
 
   window.addEventListener('message', handleWindowMessage);
+
+  // Request any buffered WS catch-up frames captured at document_start by content-main.ts
+  window.postMessage({ tag: ESPN_WS_READY_TAG }, ESPN_ALLOWED_ORIGIN);
 
   // Respond immediately when the Side Panel opens and requests the current ESPN room state
   const handleRuntimeRequest = (msg: unknown) => {
@@ -451,6 +519,8 @@ export function startEspnIsolatedObserver(): () => void {
       lastFingerprint = '';
       lastApiPickCount = -1;
       emitSnapshot();
+      window.postMessage({ tag: ESPN_WS_READY_TAG }, ESPN_ALLOWED_ORIGIN);
+      void flushWsPicks();
       if (context.leagueId && context.seasonId) {
         void fetchAndEmitLeagueSettings(context.leagueId, context.seasonId);
         void pollEspnDraftDetail();

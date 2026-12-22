@@ -11,6 +11,7 @@
   "host_permissions": [
     "https://api.sleeper.app/*",
     "https://fantasy.espn.com/*",
+    "https://lm-api-reads.fantasy.espn.com/*",
     "https://sleeper.com/*"
   ],
   "icons": {
@@ -36,6 +37,16 @@
     "type": "module"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://fantasy.espn.com/football/draft*"
+      ],
+      "js": [
+        "src/adapters/espn/content-main.ts"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
     {
       "matches": [
         "https://fantasy.espn.com/*"

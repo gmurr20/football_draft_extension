@@ -13,10 +13,12 @@
 
 export const ESPN_MAIN_WS_FLAG_DEFAULT = false;
 export const ESPN_WS_BRIDGE_TAG = 'DRAFT_COPILOT_ESPN_WS_V1' as const;
+export const ESPN_WS_READY_TAG = 'DRAFT_COPILOT_ESPN_WS_READY' as const;
 export const ESPN_ALLOWED_ORIGIN = 'https://fantasy.espn.com' as const;
 
 const ALLOWLIST_FRAME_RE = /\b(?:SELECTED|AUTOPICK)\b/;
-const MAX_FORWARDED_FRAME_LEN = 512;
+const MAX_FORWARDED_FRAME_LEN = 4096;
+const MAX_BUFFERED_FRAMES = 400;
 
 interface EspnMainWindow extends Window {
   WebSocket?: typeof WebSocket;
@@ -30,12 +32,37 @@ interface EspnMainWindow extends Window {
  */
 export function installPassiveEspnWsObserver(win: EspnMainWindow = window as EspnMainWindow): boolean {
   if (typeof win === 'undefined') return false;
-  if (win.__DRAFT_COPILOT_ENABLE_ESPN_WS__ !== true) return false;
+  if (win.__DRAFT_COPILOT_ENABLE_ESPN_WS__ === false) return false;
+  const isDraftRoomPath = Boolean(win.location?.pathname?.startsWith('/football/draft'));
+  if (win.__DRAFT_COPILOT_ENABLE_ESPN_WS__ !== true && !isDraftRoomPath) return false;
   if (win.__DRAFT_COPILOT_ESPN_WS_INSTALLED__ === true) return false;
   if (win.location?.origin !== ESPN_ALLOWED_ORIGIN) return false;
 
   const NativeWebSocket = win.WebSocket;
   if (typeof NativeWebSocket !== 'function') return false;
+
+  const bufferedFrames: string[] = [];
+
+  const postFrame = (frame: string) => {
+    win.postMessage(
+      {
+        tag: ESPN_WS_BRIDGE_TAG,
+        frame,
+      },
+      ESPN_ALLOWED_ORIGIN
+    );
+  };
+
+  // Replay buffered pick frames when content-isolated.ts finishes loading or Side Panel opens
+  win.addEventListener('message', (event: MessageEvent) => {
+    if (event.source !== win || event.origin !== ESPN_ALLOWED_ORIGIN) return;
+    const data = event.data as { tag?: string } | null;
+    if (data?.tag === ESPN_WS_READY_TAG) {
+      for (const f of bufferedFrames) {
+        postFrame(f);
+      }
+    }
+  });
 
   const ObservedWebSocket = new Proxy(NativeWebSocket, {
     construct(target, argArray, newTarget) {
@@ -51,13 +78,10 @@ export function installPassiveEspnWsObserver(win: EspnMainWindow = window as Esp
             ? frame.slice(0, MAX_FORWARDED_FRAME_LEN)
             : frame;
 
-        win.postMessage(
-          {
-            tag: ESPN_WS_BRIDGE_TAG,
-            frame: sanitized,
-          },
-          ESPN_ALLOWED_ORIGIN
-        );
+        if (bufferedFrames.length < MAX_BUFFERED_FRAMES) {
+          bufferedFrames.push(sanitized);
+        }
+        postFrame(sanitized);
       });
 
       return ws;
