@@ -116,7 +116,7 @@ for js_file in dist.rglob("*.js"):
 print(f"  OK: dist/manifest.json valid (side_panel -> {side_panel_rel})")
 PY
 
-if [[ "$PHASE" == "phase1" ]]; then
+if [[ "$PHASE" == "phase1" || "$PHASE" == "phase2" ]]; then
   # Phase 1.1: Rust workspace unit & parity test suite
   echo "[Phase 1: 1/3] Running cargo test --workspace..."
   cargo test --workspace
@@ -133,6 +133,71 @@ if [[ "$PHASE" == "phase1" ]]; then
   # Phase 1.3: PuLP exact LP vs nested-flex greedy parity verification
   echo "[Phase 1: 3/3] Running PuLP exact LP parity verifier (python-prep/verify_lp_parity.py)..."
   python3 python-prep/verify_lp_parity.py
+fi
+
+if [[ "$PHASE" == "phase2" ]]; then
+  # Phase 2.1: Build release WASM on stable Rust
+  echo "[Phase 2: 1/4] Building release WASM (wasm-pack --target web --release)..."
+  wasm-pack build crates/draft-sim-wasm --target web --release --out-dir ../../extension/src/wasm
+
+  # Phase 2.2: 4-way partitioned WASM vs native draft-cli CRN parity & latency check
+  echo "[Phase 2: 2/4] Running 4-way partitioned WASM vs native draft-cli CRN parity test..."
+  node scripts/test-wasm-parity.mjs
+
+  # Phase 2.3: Rebuild MV3 extension bundle with freshly built WASM
+  echo "[Phase 2: 3/4] Rebuilding MV3 extension bundle with compiled WASM..."
+  (cd extension && npm run build)
+
+  # Phase 2.4: Strict MV3 dist/ CSP, eval/Function, and remote script/WASM URL audit
+  echo "[Phase 2: 4/4] Running strict MV3 dist/ static security & CSP audit..."
+  python3 - <<'PY'
+import json
+import re
+from pathlib import Path
+
+dist = Path("extension/dist")
+manifest_path = dist / "manifest.json"
+assert manifest_path.exists(), "Missing extension/dist/manifest.json"
+
+m = json.loads(manifest_path.read_text())
+assert m["manifest_version"] == 3, "manifest_version must be 3"
+assert set(m["permissions"]) == {"sidePanel", "storage", "activeTab"}, f"Unexpected permissions: {m['permissions']}"
+csp = m["content_security_policy"]["extension_pages"]
+assert "'wasm-unsafe-eval'" in csp, f"Missing wasm-unsafe-eval in CSP: {csp}"
+assert "'unsafe-eval'" not in csp.replace("'wasm-unsafe-eval'", ""), f"Forbidden unsafe-eval in CSP: {csp}"
+assert "worker-src" in csp and "'self'" in csp, f"Invalid worker-src in CSP: {csp}"
+
+wasm_pkg_dir = Path("extension/src/wasm")
+wasm_bin = wasm_pkg_dir / "draft_sim_wasm_bg.wasm"
+wasm_js = wasm_pkg_dir / "draft_sim_wasm.js"
+assert wasm_bin.exists() and wasm_bin.stat().st_size > 0, "Missing compiled extension/src/wasm/draft_sim_wasm_bg.wasm"
+assert wasm_js.exists() and wasm_js.stat().st_size > 0, "Missing compiled extension/src/wasm/draft_sim_wasm.js"
+
+new_func_re = re.compile(r"\bnew\s+Function\s*\(")
+remote_script_re = re.compile(
+    r"""(?:importScripts|import\s*\(|<script[^>]+src\s*=|fetch\s*\()\s*['"]https?://[^'"]*(?:\.js|\.mjs|\.wasm)""",
+    re.IGNORECASE,
+)
+remote_url_script_re = re.compile(r"""https?://[^\s"'`<>]+\.(?:m?js|wasm)\b""", re.IGNORECASE)
+
+audit_targets = (
+    list(dist.rglob("*.js"))
+    + list(dist.rglob("*.mjs"))
+    + list(dist.rglob("*.html"))
+    + [wasm_js]
+)
+for asset in audit_targets:
+    text = asset.read_text(encoding="utf-8", errors="ignore")
+    assert "eval(" not in text, f"Forbidden eval( detected in {asset}"
+    assert not new_func_re.search(text), f"Forbidden new Function( detected in {asset}"
+    assert not remote_script_re.search(text), f"Forbidden remote script/WASM loader in {asset}"
+    assert not remote_url_script_re.search(text), f"Forbidden remote JS/WASM URL in {asset}"
+
+print(
+    f"  OK: Audited {len(audit_targets)} JS/HTML/WASM-glue assets + {wasm_bin.stat().st_size // 1024} KiB WASM binary "
+    f"(zero eval, zero new Function, zero remote JS/WASM URLs, valid MV3 CSP)"
+)
+PY
 fi
 
 echo "========================================================"
