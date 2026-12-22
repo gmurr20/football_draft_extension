@@ -286,43 +286,47 @@ export function startEspnIsolatedObserver(): () => void {
   const espnPlayerCache = new Map<number, { fullName: string; posLabel: string }>();
 
   const resolveEspnPlayerNames = async (seasonId: number, playerIds: number[]): Promise<void> => {
-    const missing = playerIds.filter((id) => id !== 0 && !espnPlayerCache.has(id));
-    if (missing.length === 0) return;
+    const uniqueMissing = Array.from(
+      new Set(playerIds.filter((id) => Number.isFinite(id) && id !== 0 && !espnPlayerCache.has(id)))
+    );
+    if (uniqueMissing.length === 0) return;
 
-    // Fetch in batches of 150 so filterIds stays compact
-    for (let i = 0; i < missing.length; i += 150) {
-      const chunk = missing.slice(i, i + 150);
+    // Fetch in batches of 150 via ESPN's lightweight `players_wl` endpoint (no sort required)
+    for (let i = 0; i < uniqueMissing.length; i += 150) {
+      const chunk = uniqueMissing.slice(i, i + 150);
       try {
-        const url = `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/${seasonId}/segments/0/leaguedefaults/3?view=kona_player_info`;
+        const url = `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/${seasonId}/players?view=players_wl`;
         const resp = await fetch(url, {
           method: 'GET',
           headers: {
             Accept: 'application/json',
             'x-fantasy-filter': JSON.stringify({
-              players: {
-                filterIds: { value: chunk },
-                limit: chunk.length,
-              },
+              filterIds: { value: chunk },
             }),
           },
         });
         if (!resp.ok) continue;
-        const payload = (await resp.json()) as {
-          players?: Array<{
-            id?: number;
-            player?: {
-              id?: number;
-              fullName?: string;
-              defaultPositionId?: number;
-            };
-          }>;
+        type EspnPlayerSummary = {
+          id?: number;
+          fullName?: string;
+          defaultPositionId?: number;
         };
-        for (const entry of payload.players ?? []) {
-          const pid = entry.id ?? entry.player?.id;
-          const fullName = entry.player?.fullName?.trim();
+        type EspnPlayerEntry = EspnPlayerSummary & {
+          player?: EspnPlayerSummary;
+        };
+        const payload = (await resp.json()) as
+          | EspnPlayerEntry[]
+          | { players?: EspnPlayerEntry[] };
+        const list: EspnPlayerEntry[] = Array.isArray(payload)
+          ? payload
+          : (payload.players ?? []);
+        for (const entry of list) {
+          const inner: EspnPlayerSummary = entry.player ?? entry;
+          const pid = entry.id ?? inner.id;
+          const fullName = inner.fullName?.trim();
           if (typeof pid === 'number' && fullName) {
             const posLabel =
-              ESPN_POS_ID_TO_LABEL[entry.player?.defaultPositionId ?? -1] ?? '';
+              ESPN_POS_ID_TO_LABEL[inner.defaultPositionId ?? -1] ?? '';
             espnPlayerCache.set(pid, { fullName, posLabel });
           }
         }

@@ -574,6 +574,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     // When switching to a new live ESPN draft room, exit any Replay session and clear old picks
     if (snapshot.draftId && draftState.value.draftId !== snapshot.draftId) {
       replaySession.value = null;
+      unmatchedNotices.value = [];
       draftState.value = {
         ...draftState.value,
         draftId: snapshot.draftId,
@@ -589,6 +590,14 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     );
 
     let changed = applyAdapterPickEvents(snapshot.draftId, events);
+
+    // Clear any previously unmatched notice whose pickNo is now resolved
+    if (events.length > 0 && unmatchedNotices.value.length > 0) {
+      const matchedPickNos = new Set(events.map((e) => e.pickNo));
+      unmatchedNotices.value = unmatchedNotices.value.filter(
+        (n) => !(n.draftId === snapshot.draftId && matchedPickNos.has(n.pickNo))
+      );
+    }
 
     const mappedOrder = mapHostBoardOrder(snapshot.rawQueue ?? [], catalog.value);
     if (
