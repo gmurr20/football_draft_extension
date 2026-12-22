@@ -218,6 +218,8 @@ struct LineupThresholds {
     eff_threshold: [f32; NUM_POSITIONS],
     starters_at_pos: [u8; NUM_POSITIONS],
     bench_at_pos: [u8; NUM_POSITIONS],
+    /// Count of healthy starters sharing each NFL bye week (`0..=18`).
+    starter_bye_counts: [u8; 19],
 }
 
 fn compute_lineup_thresholds(
@@ -227,7 +229,7 @@ fn compute_lineup_thresholds(
     waiver_ppg: [f32; NUM_POSITIONS],
 ) -> LineupThresholds {
     const MAX_STACK: usize = 32;
-    let mut pos_scores = [[0.0f32; MAX_STACK]; NUM_POSITIONS];
+    let mut pos_scores = [[(0.0f32, 0u8); MAX_STACK]; NUM_POSITIONS];
     let mut pos_lens = [0usize; NUM_POSITIONS];
 
     for &pid in roster {
@@ -241,7 +243,7 @@ fn compute_lineup_thresholds(
         }
         let len = pos_lens[pos];
         if len < MAX_STACK {
-            pos_scores[pos][len] = compiled.base_ppg[idx].max(0.0);
+            pos_scores[pos][len] = (compiled.base_ppg[idx].max(0.0), compiled.bye_week[idx]);
             pos_lens[pos] = len + 1;
         }
     }
@@ -249,7 +251,7 @@ fn compute_lineup_thresholds(
     for pos in 0..NUM_POSITIONS {
         let len = pos_lens[pos];
         if len > 1 {
-            pos_scores[pos][..len].sort_unstable_by(|a, b| b.total_cmp(a));
+            pos_scores[pos][..len].sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
         }
     }
 
@@ -264,13 +266,19 @@ fn compute_lineup_thresholds(
 
     let mut used = [0usize; NUM_POSITIONS];
     let mut strict_min = waiver_ppg;
+    let mut starter_bye_counts = [0u8; 19];
 
     for pos in 0..NUM_POSITIONS {
         let floor = waiver_ppg[pos];
         let mut last = floor;
         for _ in 0..strict_counts[pos] {
-            if used[pos] < pos_lens[pos] && pos_scores[pos][used[pos]] > floor {
-                last = pos_scores[pos][used[pos]];
+            if used[pos] < pos_lens[pos] && pos_scores[pos][used[pos]].0 > floor {
+                let (score, bye) = pos_scores[pos][used[pos]];
+                last = score;
+                if (bye as usize) > 0 && (bye as usize) < starter_bye_counts.len() {
+                    starter_bye_counts[bye as usize] =
+                        starter_bye_counts[bye as usize].saturating_add(1);
+                }
                 used[pos] += 1;
             } else {
                 last = floor;
@@ -298,12 +306,17 @@ fn compute_lineup_thresholds(
         let mut best_score = flex_waiver;
         for &pos in &FLEX_ELIG {
             let u = used[pos];
-            if u < pos_lens[pos] && pos_scores[pos][u] > best_score {
-                best_score = pos_scores[pos][u];
+            if u < pos_lens[pos] && pos_scores[pos][u].0 > best_score {
+                best_score = pos_scores[pos][u].0;
                 best_pos = Some(pos);
             }
         }
         if let Some(pos) = best_pos {
+            let bye = pos_scores[pos][used[pos]].1;
+            if (bye as usize) > 0 && (bye as usize) < starter_bye_counts.len() {
+                starter_bye_counts[bye as usize] =
+                    starter_bye_counts[bye as usize].saturating_add(1);
+            }
             flex_min = best_score;
             used[pos] += 1;
         } else {
@@ -329,12 +342,17 @@ fn compute_lineup_thresholds(
         let mut best_score = sflex_waiver;
         for &pos in &SFLEX_ELIG {
             let u = used[pos];
-            if u < pos_lens[pos] && pos_scores[pos][u] > best_score {
-                best_score = pos_scores[pos][u];
+            if u < pos_lens[pos] && pos_scores[pos][u].0 > best_score {
+                best_score = pos_scores[pos][u].0;
                 best_pos = Some(pos);
             }
         }
         if let Some(pos) = best_pos {
+            let bye = pos_scores[pos][used[pos]].1;
+            if (bye as usize) > 0 && (bye as usize) < starter_bye_counts.len() {
+                starter_bye_counts[bye as usize] =
+                    starter_bye_counts[bye as usize].saturating_add(1);
+            }
             sflex_min = best_score;
             used[pos] += 1;
         } else {
@@ -368,6 +386,7 @@ fn compute_lineup_thresholds(
         eff_threshold,
         starters_at_pos,
         bench_at_pos,
+        starter_bye_counts,
     }
 }
 
@@ -376,6 +395,7 @@ fn compute_lineup_thresholds(
 #[inline]
 fn score_truth_marginal_value(
     p: usize,
+    user_roster: &[u16],
     thresholds: &LineupThresholds,
     compiled: &CompiledCatalog,
     slots: &RosterSlots,
@@ -430,18 +450,26 @@ fn score_truth_marginal_value(
             0.0
         };
 
-    // Coupled handcuff value when starter is injured (aligned with weekly EV weight).
+    // Coupled handcuff value when starter is injured, discounted geometrically by existing bench
+    // depth at `pos` and weighted 0.5x when the starter is unowned (external handcuff).
     let sid = compiled.starter_id[p];
     let cuff_val = if sid >= 0 && (sid as usize) < compiled.num_players {
         let inj = compiled.injury_prob[sid as usize].clamp(0.0, 1.0);
         let cont_thresh = if thresh.is_finite() { thresh } else { waiver };
-        0.18 * inj * (compiled.contingent_ppg[p] - cont_thresh).max(0.0)
+        let own_mult = if user_roster.contains(&(sid as u16)) {
+            1.0
+        } else {
+            0.5
+        };
+        let cuff_depth_discount = 0.45_f32.powi(bench_now as i32);
+        0.18 * own_mult * cuff_depth_discount * inj * (compiled.contingent_ppg[p] - cont_thresh).max(0.0)
     } else {
         0.0
     };
 
-    // Breakout ceiling upside residual (smooth across starter/bench boundary, with
-    // concave per-position diminishing returns matching `lineup::evaluate_roster_season`).
+    // Breakout ceiling upside residual aligned with `lineup::evaluate_roster_season`:
+    // single-strict-slot positions cap bench upside to at most 1 backup (`bench_now == 0`),
+    // and sub-waiver backups are attenuated to `0.25x`.
     let upside_thresh = if starter_gain > 0.0 {
         ppg
     } else if thresh.is_finite() {
@@ -451,15 +479,34 @@ fn score_truth_marginal_value(
     };
     let upside_scale = if starter_gain > 0.0 {
         0.35
+    } else if strict_slots <= 1 && bench_now >= 1 {
+        0.0
     } else {
-        1.0 / (1.0 + bench_now as f32)
+        let sub_waiver_mult = if strict_slots <= 1 && ppg < waiver {
+            0.25
+        } else {
+            1.0
+        };
+        sub_waiver_mult / (1.0 + bench_now as f32)
     };
     let upside_val = lambda_bpa.max(0.0)
         * upside_scale
         * compiled.breakout_prob[p].clamp(0.0, 1.0)
         * (compiled.ceiling_ppg[p] - upside_thresh).max(0.0);
 
-    starter_gain + bench_depth_val + cuff_val + upside_val
+    // Mild starter bye-week collision penalty when >= 2 existing starters already share this bye.
+    let bye = compiled.bye_week[p] as usize;
+    let bye_overlap_penalty = if starter_gain > 0.0
+        && bye > 0
+        && bye < thresholds.starter_bye_counts.len()
+        && thresholds.starter_bye_counts[bye] >= 2
+    {
+        0.35
+    } else {
+        0.0
+    };
+
+    starter_gain + bench_depth_val + cuff_val + upside_val - bye_overlap_penalty
 }
 
 /// Count unfilled strict starter slots per position on `user_roster` from `LeagueFormat.roster_slots`.
@@ -585,8 +632,15 @@ pub fn pick_user_truth_player(
                     continue;
                 }
             }
-            let val =
-                score_truth_marginal_value(p, &thresholds, compiled, slots, waiver_ppg, lambda_bpa);
+            let val = score_truth_marginal_value(
+                p,
+                user_roster,
+                &thresholds,
+                compiled,
+                slots,
+                waiver_ppg,
+                lambda_bpa,
+            );
             if val > best_val
                 || ((val - best_val).abs() <= 1e-7
                     && best_pid
@@ -685,6 +739,52 @@ pub fn prune_root_candidates(
     let mut by_pos: [Vec<(u16, f32)>; NUM_POSITIONS] = Default::default();
     let mut all_available: Vec<(u16, f32, f32)> = Vec::new();
 
+    // Identify flat-curve 1-slot non-flex positions (`strict == 1`, non-flex/sflex,
+    // `best_avail_ppg - waiver_ppg[pos] < 1.5`) so they are deferred until late rounds
+    // (`rounds_remaining <= unfilled_strict_total + 2`) rather than winning mid-round MC ties.
+    let mut best_avail_ppg = [0.0f32; NUM_POSITIONS];
+    for p in board.drafted_mask.iter_available(compiled.num_players) {
+        let pos = compiled.pos_id[p] as usize;
+        if pos < NUM_POSITIONS {
+            let ppg = compiled.base_ppg[p].max(0.0);
+            if ppg > best_avail_ppg[pos] {
+                best_avail_ppg[pos] = ppg;
+            }
+        }
+    }
+    let is_deferred_or_saturated_single = |pos_u8: u8| -> bool {
+        let pos = pos_u8 as usize;
+        if pos >= NUM_POSITIONS {
+            return false;
+        }
+        let strict_slots = match pos_u8 {
+            POS_QB => league.roster_slots.qb,
+            POS_RB => league.roster_slots.rb,
+            POS_WR => league.roster_slots.wr,
+            POS_TE => league.roster_slots.te,
+            POS_K => league.roster_slots.k,
+            POS_DST => league.roster_slots.dst,
+            _ => 0,
+        };
+        if strict_slots != 1 {
+            return false;
+        }
+        let flex_elig = match pos_u8 {
+            POS_RB | POS_WR | POS_TE => league.roster_slots.flex + league.roster_slots.superflex,
+            POS_QB => league.roster_slots.superflex,
+            _ => 0,
+        };
+        let is_flat_single =
+            flex_elig == 0 && (best_avail_ppg[pos] - waiver_ppg[pos]) < 1.5;
+        if is_flat_single {
+            // Defer flat-curve 1-slot non-flex positions early, and never draft a 2nd once filled.
+            return unfilled_strict[pos] == 0 || rounds_remaining > unfilled_strict_total + 2;
+        }
+        // For steep-curve single-strict-slot positions (e.g. 1QB, 1TE, Superflex QB), cap bench
+        // depth to at most 1 backup above current starters (never hoard 3rd QB in 1QB or 3rd TE).
+        unfilled_strict[pos] == 0 && thresholds.bench_at_pos[pos] >= 1
+    };
+
     // When remaining picks <= unfilled strict starter slots, restrict root candidates strictly
     // to unfilled strict positions (falling back to all available only if none exist).
     let has_strict_available = must_fill_strict
@@ -692,6 +792,11 @@ pub fn prune_root_candidates(
             let pos = compiled.pos_id[p] as usize;
             pos < NUM_POSITIONS && unfilled_strict[pos] > 0
         });
+    let has_non_deferred_available = !has_strict_available
+        && board
+            .drafted_mask
+            .iter_available(compiled.num_players)
+            .any(|p| !is_deferred_or_saturated_single(compiled.pos_id[p]));
 
     for p in board.drafted_mask.iter_available(compiled.num_players) {
         let pos_u8 = compiled.pos_id[p];
@@ -702,8 +807,12 @@ pub fn prune_root_candidates(
         if has_strict_available && unfilled_strict[pos] == 0 {
             continue;
         }
+        if has_non_deferred_available && is_deferred_or_saturated_single(pos_u8) {
+            continue;
+        }
         let val = score_truth_marginal_value(
             p,
+            user_roster,
             &thresholds,
             compiled,
             &league.roster_slots,
@@ -854,7 +963,7 @@ fn simulate_survival_to_horizon(
             let w_host = uniform_w_host
                 .unwrap_or_else(|| seat_espn_weights.get(slot).copied().unwrap_or(0.50));
             let mut rng = Rng::from_crn_key(seed, rollout_idx as u64, stream_tag, pick_idx as u64);
-            opponent::pick_opponent_player(
+            opponent::pick_opponent_player_for_league(
                 &mask,
                 compiled,
                 &board.host_ranks,
@@ -863,6 +972,7 @@ fn simulate_survival_to_horizon(
                 &league.roster_slots,
                 round_0,
                 board.total_rounds,
+                board.num_teams,
                 &mut rng,
             )
         };
@@ -1046,7 +1156,7 @@ pub fn evaluate_candidates_subset(
                         .unwrap_or(0.50);
                     let mut rng =
                         Rng::from_crn_key(seed, r as u64, STREAM_OPP_MIXED, pick_idx as u64);
-                    opponent::pick_opponent_player(
+                    opponent::pick_opponent_player_for_league(
                         &mask,
                         compiled,
                         &board.host_ranks,
@@ -1055,6 +1165,7 @@ pub fn evaluate_candidates_subset(
                         &league.roster_slots,
                         round_0,
                         board.total_rounds,
+                        board.num_teams,
                         &mut rng,
                     )
                 };
@@ -1326,7 +1437,7 @@ fn evaluate_pairwise_conditional_crn(
                     .unwrap_or(0.50);
                 let mut rng =
                     Rng::from_crn_key(seed, d as u64, STREAM_PAIRWISE_OPP, pick_idx as u64);
-                if let Some(pid) = opponent::pick_opponent_player(
+                if let Some(pid) = opponent::pick_opponent_player_for_league(
                     &mask,
                     compiled,
                     &board.host_ranks,
@@ -1335,6 +1446,7 @@ fn evaluate_pairwise_conditional_crn(
                     &league.roster_slots,
                     round_0,
                     board.total_rounds,
+                    board.num_teams,
                     &mut rng,
                 ) {
                     let pid_usize = pid as usize;
@@ -1507,6 +1619,9 @@ pub fn finalize_evaluation(
     ranked.sort_by(|a, b| {
         sanitize_finite(b.expected_lineup_pts)
             .total_cmp(&sanitize_finite(a.expected_lineup_pts))
+            .then_with(|| {
+                sanitize_finite(a.survival_mixed).total_cmp(&sanitize_finite(b.survival_mixed))
+            })
             .then_with(|| a.player_id.cmp(&b.player_id))
     });
 
@@ -1558,38 +1673,82 @@ pub fn finalize_evaluation(
         });
     }
 
-    // Build strictly 3 RecommendationCards with pairwise (#1 vs #2, #2 vs #1, #3 vs #1).
+    // Build strictly 3 RecommendationCards with pairwise (#1 vs #2, #2 vs #1, #3 vs #1),
+    // selecting a complementary pairwise partner when #1 and #2 are same-position substitutes
+    // so Take-Now vs. Wait algebra does not collapse to false wait-dominant.
+    let is_same_pos_substitute = |cand_a: u16, cand_b: u16| -> bool {
+        let a_idx = cand_a as usize;
+        let b_idx = cand_b as usize;
+        if a_idx >= compiled.num_players || b_idx >= compiled.num_players {
+            return false;
+        }
+        if compiled.pos_id[a_idx] != compiled.pos_id[b_idx] {
+            return false;
+        }
+        let mut roster_with_a = board.team_rosters[user_slot].clone();
+        roster_with_a.push(cand_a);
+        determine_target_slot(cand_b, &roster_with_a, compiled, &league.roster_slots, waiver_ppg)
+            == "BENCH"
+    };
+
     let mut recommendations = Vec::with_capacity(3);
     for rank_idx in 0..3 {
         let comp_idx = if rank_idx == 0 { 1 } else { 0 };
         let a = &ranked[rank_idx];
         let b = &ranked[comp_idx];
 
-        let (v_ab, v_b_fb_a, v_a_fb_b) = evaluate_pairwise_conditional_crn(
-            a.player_id,
-            b.player_id,
-            &board,
-            user_slot,
-            compiled,
-            league,
-            sim_config,
-            waiver_ppg,
-            seed,
-        );
+        let gamble = if board.turn_info.horizon_user_pick_no.is_none() {
+            // Final user pick of the draft: no future turn exists, so lock-now.
+            let mc_a = sanitize_finite((a.expected_lineup_pts - b.expected_lineup_pts).max(0.0));
+            let mc_b = sanitize_finite((b.expected_lineup_pts - a.expected_lineup_pts).max(0.0));
+            value_reach::PairwiseGambleMetrics {
+                miss_cost_a: mc_a,
+                miss_cost_b: mc_b,
+                wait_loss_pts: mc_a,
+                reach_cost_pts: 0.0,
+                break_even_survival_pct: Some(100),
+                break_even_label: "lock-now".to_string(),
+            }
+        } else {
+            let partner = if is_same_pos_substitute(a.player_id, b.player_id) {
+                ranked
+                    .iter()
+                    .enumerate()
+                    .find(|&(idx, cand)| {
+                        idx != rank_idx && !is_same_pos_substitute(a.player_id, cand.player_id)
+                    })
+                    .map(|(_, cand)| cand)
+                    .unwrap_or(b)
+            } else {
+                b
+            };
 
-        let gamble = value_reach::compute_pairwise_gamble(
-            v_ab,
-            v_b_fb_a,
-            v_a_fb_b,
-            a.survival_mixed,
-            b.survival_mixed,
-        );
+            let (v_ab, v_b_fb_a, v_a_fb_b) = evaluate_pairwise_conditional_crn(
+                a.player_id,
+                partner.player_id,
+                &board,
+                user_slot,
+                compiled,
+                league,
+                sim_config,
+                waiver_ppg,
+                seed,
+            );
+
+            value_reach::compute_pairwise_gamble(
+                v_ab,
+                v_b_fb_a,
+                v_a_fb_b,
+                a.survival_mixed,
+                partner.survival_mixed,
+            )
+        };
 
         let delta_vs_comparison =
             sanitize_finite(a.expected_lineup_pts - b.expected_lineup_pts);
         let pos_deltas = breakdown_diff(a.pos_breakdown, b.pos_breakdown);
 
-        let (name, team, pos_id, bye_week, board_delta_spots) =
+        let (name, team, pos_id, bye_week, board_delta_spots, pick_reach_spots) =
             if let Some(p) = catalog.players.get(a.player_id as usize) {
                 let idx = a.player_id as usize;
                 let host_r = board
@@ -1599,12 +1758,14 @@ pub fn finalize_evaluation(
                     .unwrap_or(p.consensus_adp)
                     .round() as i32;
                 let truth_r = compiled.truth_ranks.get(idx).copied().unwrap_or(1) as i32;
+                let pick_reach = (board.turn_info.current_pick_no as i32) - host_r;
                 (
                     p.name.clone(),
                     p.team.clone(),
                     p.pos_id,
                     p.bye_week,
                     host_r - truth_r,
+                    pick_reach,
                 )
             } else {
                 (
@@ -1613,11 +1774,12 @@ pub fn finalize_evaluation(
                     POS_WR,
                     0,
                     0,
+                    0,
                 )
             };
 
         let reach_tag = value_reach::classify_reach_tag(
-            board_delta_spots,
+            pick_reach_spots,
             a.survival_mixed,
             gamble.break_even_survival_pct,
             gamble.wait_loss_pts,
@@ -1629,7 +1791,7 @@ pub fn finalize_evaluation(
             reach_tag,
             &a.target_slot,
             a.survival_mixed,
-            board_delta_spots,
+            pick_reach_spots,
             gamble.break_even_survival_pct,
             &gamble.break_even_label,
             delta_vs_comparison,
@@ -1670,8 +1832,19 @@ pub fn finalize_evaluation(
     }
 
     // Build next_turn_watchlist: 1-2 players outside top 3 with survival_mixed >= 0.60,
-    // anchored to actual lineup value J(R) plus a bounded market-inefficiency bonus
-    // so deep late-round positions with huge raw rank deltas never hijack early-round watchlists.
+    // excluding BENCH players at saturated 1-slot positions (when rounds_remaining > 2)
+    // and flat-curve 1-slot non-flex positions (when rounds_remaining > 4),
+    // anchored to a strict <= 2.0 PPG EV window below #3 plus a bounded tie-break market bonus.
+    let mut best_avail_ppg = [0.0f32; NUM_POSITIONS];
+    for p in board.drafted_mask.iter_available(compiled.num_players) {
+        let pos = compiled.pos_id[p] as usize;
+        if pos < NUM_POSITIONS {
+            let ppg = compiled.base_ppg[p].max(0.0);
+            if ppg > best_avail_ppg[pos] {
+                best_avail_ppg[pos] = ppg;
+            }
+        }
+    }
     let top3_ev_floor = recommendations
         .last()
         .map(|c| c.expected_lineup_pts)
@@ -1682,6 +1855,36 @@ pub fn finalize_evaluation(
             continue;
         }
         if let Some(p) = catalog.players.get(s.player_id as usize) {
+            let strict_slots = match p.pos_id {
+                POS_QB => league.roster_slots.qb,
+                POS_RB => league.roster_slots.rb,
+                POS_WR => league.roster_slots.wr,
+                POS_TE => league.roster_slots.te,
+                POS_K => league.roster_slots.k,
+                POS_DST => league.roster_slots.dst,
+                _ => 0,
+            };
+            let flex_elig = match p.pos_id {
+                POS_RB | POS_WR | POS_TE => league.roster_slots.flex + league.roster_slots.superflex,
+                POS_QB => league.roster_slots.superflex,
+                _ => 0,
+            };
+            if s.target_slot == "BENCH" && strict_slots <= 1 && rounds_remaining > 2 {
+                continue;
+            }
+            let pos_idx = p.pos_id as usize;
+            if strict_slots == 1
+                && flex_elig == 0
+                && rounds_remaining > 4
+                && pos_idx < NUM_POSITIONS
+                && (best_avail_ppg[pos_idx] - waiver_ppg[pos_idx]) < 1.5
+            {
+                continue;
+            }
+            let ev = sanitize_finite(s.expected_lineup_pts);
+            if (top3_ev_floor - ev) > 2.0 {
+                continue;
+            }
             let idx = s.player_id as usize;
             let host_r = board
                 .host_ranks
@@ -1691,9 +1894,9 @@ pub fn finalize_evaluation(
                 .round() as i32;
             let truth_r = compiled.truth_ranks.get(idx).copied().unwrap_or(1) as i32;
             let board_delta_spots = host_r - truth_r;
-            let surv_pct = (sanitize_finite(s.survival_mixed).clamp(0.0, 1.0) * 100.0).round() as i32;
-            let ev = sanitize_finite(s.expected_lineup_pts);
-            let value_bonus = (board_delta_spots.clamp(-10, 25) as f32) * 0.04;
+            let surv_pct =
+                (sanitize_finite(s.survival_mixed).clamp(0.0, 1.0) * 100.0).round() as i32;
+            let value_bonus = ((board_delta_spots.clamp(-10, 25) as f32) * 0.015).min(0.35);
             let watchlist_score = ev + value_bonus;
             watchlist_candidates.push((
                 WatchlistEntry {
@@ -1710,23 +1913,12 @@ pub fn finalize_evaluation(
             ));
         }
     }
-    // Prefer candidates within a realistic EV window of #3 (1.75 weekly pts); fall back to all if empty.
-    let competitive: Vec<(WatchlistEntry, f32, f32)> = watchlist_candidates
-        .iter()
-        .filter(|(_, ev, _)| (top3_ev_floor - *ev) <= 1.75)
-        .cloned()
-        .collect();
-    let mut active_watchlist = if !competitive.is_empty() {
-        competitive
-    } else {
-        watchlist_candidates
-    };
-    active_watchlist.sort_by(|a, b| {
+    watchlist_candidates.sort_by(|a, b| {
         b.2.total_cmp(&a.2)
             .then_with(|| b.1.total_cmp(&a.1))
             .then_with(|| a.0.player_id.cmp(&b.0.player_id))
     });
-    let next_turn_watchlist: Vec<WatchlistEntry> = active_watchlist
+    let next_turn_watchlist: Vec<WatchlistEntry> = watchlist_candidates
         .into_iter()
         .take(2)
         .map(|(entry, _, _)| entry)
@@ -2189,7 +2381,7 @@ mod tests {
                 top_pid
             } else {
                 let mut rng = Rng::from_crn_key(seed, 0, STREAM_OPP_MIXED, pick_idx as u64);
-                opponent::pick_opponent_player(
+                opponent::pick_opponent_player_for_league(
                     &mask,
                     &compiled,
                     &host_ranks,
@@ -2198,6 +2390,7 @@ mod tests {
                     &league.roster_slots,
                     round_0,
                     total_rounds,
+                    num_teams,
                     &mut rng,
                 )
                 .expect("opponent should always find an available player")
@@ -2227,16 +2420,18 @@ mod tests {
         let strict_req: [u8; NUM_POSITIONS] =
             [slots.qb, slots.rb, slots.wr, slots.te, slots.k, slots.dst];
 
-        // 1. 100% of strict starting slots must be filled by Round 16.
-        for pos in 0..NUM_POSITIONS {
-            assert!(
-                user_counts[pos] >= strict_req[pos],
-                "{label}: strict slot {} unfilled (got {}, need {}); picks: {:?}",
-                pos_label(pos as u8),
-                user_counts[pos],
-                strict_req[pos],
-                user_picks_by_round
-            );
+        // 1. 100% of strict starting slots must be filled by Round 16 for user AND all opponents.
+        for (slot_idx, counts) in team_pos_counts.iter().enumerate() {
+            for pos in 0..NUM_POSITIONS {
+                assert!(
+                    counts[pos] >= strict_req[pos],
+                    "{label} team {slot_idx}: strict slot {} unfilled (got {}, need {}); user picks: {:?}",
+                    pos_label(pos as u8),
+                    counts[pos],
+                    strict_req[pos],
+                    user_picks_by_round
+                );
+            }
         }
 
         // 2. K and DST must NOT be drafted before Round 11.
@@ -2267,6 +2462,31 @@ mod tests {
                 );
             }
         }
+
+        // 4. Zero hoarding on 1-slot positions: <= 2 QBs in 1QB, <= 2 TEs in 1TE, == 1 K/DST.
+        if slots.qb == 1 && slots.superflex == 0 {
+            assert!(
+                user_counts[POS_QB as usize] <= 2,
+                "{label}: hoarded {} QBs in 1QB; picks: {:?}",
+                user_counts[POS_QB as usize],
+                user_picks_by_round
+            );
+        }
+        if slots.te == 1 {
+            assert!(
+                user_counts[POS_TE as usize] <= 2,
+                "{label}: hoarded {} TEs in 1TE; picks: {:?}",
+                user_counts[POS_TE as usize],
+                user_picks_by_round
+            );
+        }
+        assert!(
+            user_counts[POS_K as usize] <= slots.k && user_counts[POS_DST as usize] <= slots.dst,
+            "{label}: drafted extra K/DST (K={}, DST={}); picks: {:?}",
+            user_counts[POS_K as usize],
+            user_counts[POS_DST as usize],
+            user_picks_by_round
+        );
     }
 
     #[test]
@@ -2296,6 +2516,111 @@ mod tests {
             league_8tm.default_user_slot,
             0x2026_0808,
             "8tm-ppr",
+        );
+    }
+
+    #[test]
+    fn final_pick_emits_lock_now_and_watchlist_enforces_ev_floor_and_bench_filter() {
+        let (catalog, league, compiled) = load_fixtures();
+        let prelocked = snake::prelock_keepers(&league, compiled.num_players);
+        let num_teams = league.num_teams as usize;
+        let total_rounds = league.roster_slots.total_rounds();
+        let total_picks = num_teams * total_rounds;
+        let user_slot = league.default_user_slot;
+
+        // 1. Final pick (Round 16): fill all picks before user's Round 16 pick so horizon == None.
+        let final_user_pick_idx =
+            snake::pick_for_slot_in_round(total_rounds - 1, user_slot as usize, num_teams, true, false);
+        let mut avail = prelocked
+            .drafted_mask
+            .iter_available(compiled.num_players)
+            .map(|p| p as u16);
+        let mut picks = Vec::new();
+        for idx in 0..final_user_pick_idx {
+            if prelocked.keeper_pick_map[idx].is_some() {
+                continue;
+            }
+            let (r0, slot) = snake::slot_for_pick(idx, num_teams, true, false);
+            picks.push(DraftPickRecord {
+                pick_no: (idx + 1) as u16,
+                round: (r0 + 1) as u8,
+                team_slot: slot as u8,
+                player_id: avail.next(),
+                is_keeper: false,
+            });
+        }
+        assert!(final_user_pick_idx < total_picks);
+        let final_state = DraftState {
+            draft_id: "test-final-pick".to_string(),
+            user_slot,
+            picks,
+            host_board_order: vec![],
+        };
+        let sim_config = default_test_sim_config(8, vec![0.5; num_teams]);
+        let out_final = evaluate_draft_state(&catalog, &league, &final_state, &sim_config, 77, 1);
+        assert_output_all_finite(&out_final);
+        assert_eq!(out_final.recommendations[0].break_even_survival_pct, Some(100));
+        assert_eq!(out_final.recommendations[0].break_even_label, "lock-now");
+
+        // 2. Watchlist filter: exclude BENCH players at 1-slot positions (QB/TE/K/DST)
+        //    and enforce strict <= 2.0 PPG EV floor below #3.
+        let r1_state = DraftState {
+            draft_id: "test-watchlist".to_string(),
+            user_slot: 0,
+            picks: vec![],
+            host_board_order: vec![],
+        };
+        // Find a QB (1-slot) and a WR (2-slot) in catalog
+        let qb_id = catalog.players.iter().find(|p| p.pos_id == POS_QB).unwrap().id;
+        let wr_ids: Vec<u16> = catalog
+            .players
+            .iter()
+            .filter(|p| p.pos_id == POS_WR)
+            .take(5)
+            .map(|p| p.id)
+            .collect();
+
+        let mk_sum = |pid: u16, ev: f32, surv: f32, slot: &str| CandidateRolloutSummary {
+            player_id: pid,
+            expected_lineup_pts: ev,
+            starting_lineup_pts: ev,
+            bye_and_depth_delta: 0.0,
+            handcuff_ev_delta: 0.0,
+            upside_residual: 0.0,
+            p10_pts: ev,
+            p90_pts: ev,
+            target_slot: slot.to_string(),
+            pos_breakdown: [0.0; 7],
+            survival_mixed: surv,
+            survival_espn: surv,
+            survival_consensus: surv,
+            top_build_path: String::new(),
+            likely_next_turn_players: vec![],
+        };
+        let summaries = vec![
+            mk_sum(wr_ids[0], 130.0, 0.20, "WR"),
+            mk_sum(wr_ids[1], 129.0, 0.25, "WR"),
+            mk_sum(wr_ids[2], 128.0, 0.30, "WR"),
+            // Outside top 3: QB BENCH (must be excluded despite high EV & survival)
+            mk_sum(qb_id, 127.8, 0.90, "BENCH"),
+            // Outside top 3: WR junk > 2.0 PPG below #3 (must be excluded, no unbounded fallback)
+            mk_sum(wr_ids[3], 124.0, 0.95, "BENCH"),
+        ];
+        let out_wl = finalize_evaluation(
+            &catalog,
+            &compiled,
+            &league,
+            &r1_state,
+            &sim_config,
+            &summaries,
+            123,
+            2,
+        );
+        assert_output_all_finite(&out_wl);
+        assert!(
+            out_wl.next_turn_watchlist.is_empty(),
+            "expected empty watchlist when only 1-slot BENCH and >2.0 PPG junk exist, got {:?}",
+            out_wl.next_turn_watchlist
         );
     }
 }

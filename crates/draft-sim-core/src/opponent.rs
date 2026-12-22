@@ -15,16 +15,29 @@ pub fn blended_market_rank(host_rank: f32, consensus_adp: f32, w_host: f32) -> f
 }
 
 /// Format-agnostic positional saturation penalty (in rank spots; positive = discourage,
-/// negative = late-round unfilled starter nudge).
-///
-/// Driven strictly by `RosterSlots`, current team counts, and remaining rounds so opponents
-/// damp early backup QB/TE/K/DST and fill required starters without hardcoded league assumptions.
+/// negative = late-round unfilled starter nudge) for a standard 12-team scale.
 pub fn positional_saturation_penalty(
     pos_id: u8,
     team_pos_counts: &[u8; NUM_POSITIONS],
     slots: &RosterSlots,
     current_round: usize,
     total_rounds: usize,
+) -> f32 {
+    positional_saturation_penalty_scaled(pos_id, team_pos_counts, slots, current_round, total_rounds, 12)
+}
+
+/// Format-agnostic positional saturation penalty scaled by `num_teams / 12.0`.
+///
+/// Driven strictly by `RosterSlots`, current team counts, league size, and remaining rounds
+/// so opponents damp early backups and uniformly complete ALL required strict starting slots
+/// across every position before the draft ends.
+pub fn positional_saturation_penalty_scaled(
+    pos_id: u8,
+    team_pos_counts: &[u8; NUM_POSITIONS],
+    slots: &RosterSlots,
+    current_round: usize,
+    total_rounds: usize,
+    num_teams: usize,
 ) -> f32 {
     let pos = pos_id as usize;
     if pos >= NUM_POSITIONS {
@@ -34,6 +47,29 @@ pub fn positional_saturation_penalty(
     let count = team_pos_counts[pos];
     let rounds_remaining = total_rounds.saturating_sub(current_round);
     let early_mid = current_round < (total_rounds * 2) / 3;
+    let scale = (num_teams.max(4) as f32) / 12.0;
+
+    // Uniform hard strict-starter completion across ALL 6 positions:
+    // when remaining rounds <= total unfilled strict slots, force opponents to fill
+    // remaining strict starter slots so simulated rosters never finish with empty starters.
+    let strict_reqs: [u8; NUM_POSITIONS] = [
+        slots.qb,
+        slots.rb,
+        slots.wr,
+        slots.te,
+        slots.k,
+        slots.dst,
+    ];
+    let total_unfilled_strict: usize = (0..NUM_POSITIONS)
+        .map(|p| strict_reqs[p].saturating_sub(team_pos_counts[p]) as usize)
+        .sum();
+    if total_unfilled_strict > 0 && rounds_remaining <= total_unfilled_strict {
+        return if count < strict_reqs[pos] {
+            -500.0
+        } else {
+            1000.0
+        };
+    }
 
     match pos_id {
         POS_K | POS_DST => {
@@ -45,21 +81,16 @@ pub fn positional_saturation_penalty(
                 let extra = (count - req + 1) as f32;
                 return 250.0 * extra;
             }
-            // Count how many required K/DST slots this team still needs to fill.
             let k_need = slots.k.saturating_sub(team_pos_counts[POS_K as usize]) as usize;
             let dst_need = slots.dst.saturating_sub(team_pos_counts[POS_DST as usize]) as usize;
             let special_need = k_need + dst_need;
 
-            if rounds_remaining <= special_need {
-                // Must fill required K/DST in the final remaining rounds.
-                return -120.0;
-            }
             if rounds_remaining <= special_need + 1 {
-                return -35.0;
+                return -35.0 * scale;
             }
             if rounds_remaining > 4 {
                 // Damp early-round K/DST reaches unless market rank is extreme.
-                return if pos_id == POS_K { 20.0 } else { 14.0 };
+                return (if pos_id == POS_K { 20.0 } else { 14.0 }) * scale;
             }
             0.0
         }
@@ -69,14 +100,14 @@ pub fn positional_saturation_penalty(
                 return 1000.0;
             }
             if count < slots.qb && rounds_remaining <= 4 {
-                return -25.0;
+                return -25.0 * scale;
             }
             if count >= effective_starters {
                 let extra = (count - effective_starters + 1) as f32;
                 if count >= effective_starters + 2 {
-                    return 200.0 + 40.0 * extra;
+                    return 200.0 + 40.0 * extra * scale;
                 }
-                return if early_mid { 36.0 * extra } else { 14.0 * extra };
+                return (if early_mid { 36.0 * extra } else { 14.0 * extra }) * scale;
             }
             0.0
         }
@@ -85,14 +116,14 @@ pub fn positional_saturation_penalty(
                 return 1000.0;
             }
             if count < slots.te && rounds_remaining <= 4 {
-                return -20.0;
+                return -20.0 * scale;
             }
             if slots.te > 0 && count >= slots.te {
                 let extra = (count - slots.te + 1) as f32;
                 if count >= slots.te + 2 {
-                    return 180.0 + 35.0 * extra;
+                    return 180.0 + 35.0 * extra * scale;
                 }
-                return if early_mid { 24.0 * extra } else { 10.0 * extra };
+                return (if early_mid { 24.0 * extra } else { 10.0 * extra }) * scale;
             }
             0.0
         }
@@ -102,12 +133,12 @@ pub fn positional_saturation_penalty(
                 return 1000.0;
             }
             if count < strict_req && rounds_remaining <= 4 {
-                return -18.0;
+                return -18.0 * scale;
             }
-            let soft_cap = strict_req + slots.flex + (slots.bench / 2).max(2);
+            let soft_cap = strict_req + slots.flex + (slots.bench / 3).max(1);
             if count >= soft_cap {
                 let extra = (count - soft_cap + 1) as f32;
-                return 22.0 * extra;
+                return 22.0 * extra * scale;
             }
             0.0
         }
@@ -116,9 +147,8 @@ pub fn positional_saturation_penalty(
 }
 
 /// Select an opponent's pick from `available` using the seat's `w_host` blend weight,
-/// positional saturation penalties, and deterministic CRN rank noise.
-///
-/// Zero heap allocations. Returns `None` only if no available players remain.
+/// positional saturation penalties, and deterministic CRN rank noise (12-team default scale).
+#[allow(clippy::too_many_arguments)]
 pub fn pick_opponent_player(
     available: &DraftMask,
     compiled: &CompiledCatalog,
@@ -130,7 +160,38 @@ pub fn pick_opponent_player(
     total_rounds: usize,
     rng: &mut Rng,
 ) -> Option<u16> {
-    let sigma = 2.5 + 0.65 * (current_round as f32);
+    pick_opponent_player_for_league(
+        available,
+        compiled,
+        host_ranks,
+        w_host,
+        team_pos_counts,
+        slots,
+        current_round,
+        total_rounds,
+        12,
+        rng,
+    )
+}
+
+/// Select an opponent's pick from `available` scaled by `num_teams / 12.0`.
+///
+/// Zero heap allocations. Returns `None` only if no available players remain.
+#[allow(clippy::too_many_arguments)]
+pub fn pick_opponent_player_for_league(
+    available: &DraftMask,
+    compiled: &CompiledCatalog,
+    host_ranks: &[f32],
+    w_host: f32,
+    team_pos_counts: &[u8; NUM_POSITIONS],
+    slots: &RosterSlots,
+    current_round: usize,
+    total_rounds: usize,
+    num_teams: usize,
+    rng: &mut Rng,
+) -> Option<u16> {
+    let scale = (num_teams.max(4) as f32) / 12.0;
+    let sigma = (2.5 + 0.65 * (current_round as f32)) * scale;
     let mut best_player: Option<u16> = None;
     let mut best_score = f32::INFINITY;
 
@@ -140,12 +201,13 @@ pub fn pick_opponent_player(
             .copied()
             .unwrap_or(compiled.consensus_adp[p]);
         let base_rank = blended_market_rank(host_rank, compiled.consensus_adp[p], w_host);
-        let penalty = positional_saturation_penalty(
+        let penalty = positional_saturation_penalty_scaled(
             compiled.pos_id[p],
             team_pos_counts,
             slots,
             current_round,
             total_rounds,
+            num_teams,
         );
         let noise = rng.next_fast_normal() * sigma;
         let eff_rank = base_rank + penalty + noise;
@@ -386,5 +448,31 @@ mod tests {
             }
         }
         assert!(wr_count > 95, "wr_count={wr_count}");
+    }
+
+    #[test]
+    fn opponent_enforces_uniform_strict_completion_and_scales_by_num_teams() {
+        let slots = standard_slots();
+        // Round 15 (0-idx 14, 2 rounds remaining): team is missing TE (1) and DST (1) -> total_unfilled_strict = 2
+        let counts: [u8; NUM_POSITIONS] = [1, 5, 5, 0, 1, 0];
+        assert_eq!(
+            positional_saturation_penalty_scaled(POS_TE, &counts, &slots, 14, 16, 12),
+            -500.0
+        );
+        assert_eq!(
+            positional_saturation_penalty_scaled(POS_DST, &counts, &slots, 14, 16, 12),
+            -500.0
+        );
+        assert_eq!(
+            positional_saturation_penalty_scaled(POS_WR, &counts, &slots, 14, 16, 12),
+            1000.0
+        );
+
+        // Scaling check: 8-team penalty < 12-team penalty < 14-team penalty
+        let early_qb_counts: [u8; NUM_POSITIONS] = [1, 2, 2, 0, 0, 0];
+        let p8 = positional_saturation_penalty_scaled(POS_QB, &early_qb_counts, &slots, 4, 16, 8);
+        let p12 = positional_saturation_penalty_scaled(POS_QB, &early_qb_counts, &slots, 4, 16, 12);
+        let p14 = positional_saturation_penalty_scaled(POS_QB, &early_qb_counts, &slots, 4, 16, 14);
+        assert!(p8 < p12 && p12 < p14, "expected p8 ({p8}) < p12 ({p12}) < p14 ({p14})");
     }
 }
