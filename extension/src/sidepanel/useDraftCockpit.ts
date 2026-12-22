@@ -159,14 +159,14 @@ function syncSeatWeightsLength(cfg: SimConfig, numTeams: number): SimConfig {
   };
 }
 
-function resolveDefaultCatalogUrl(override?: string): string {
+function resolveBundledDataUrl(relativePath: string, override?: string): string {
   if (override) {
     return override;
   }
   if (typeof chrome !== 'undefined' && typeof chrome.runtime?.getURL === 'function') {
-    return chrome.runtime.getURL('data/default-catalog.json');
+    return chrome.runtime.getURL(relativePath);
   }
-  return '/data/default-catalog.json';
+  return `/${relativePath}`;
 }
 
 function formatCatalogAge(isoDate: string): string {
@@ -609,7 +609,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
 
     // 1. Load bundled default catalog
     try {
-      const url = resolveDefaultCatalogUrl(options.defaultCatalogUrl);
+      const url = resolveBundledDataUrl('data/default-catalog.json', options.defaultCatalogUrl);
       const response = await fetch(url);
       if (!response.ok) {
         throw new Error(`Failed to fetch bundled catalog (${response.status} ${response.statusText})`);
@@ -658,6 +658,29 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
           'manual-draft',
           league.value.default_user_slot
         );
+      }
+
+      // 2b. Auto-load baked-in 2026 ESPN Preseason PPR Top 300 as default hostBoardOrder
+      if (draftState.value.hostBoardOrder.length === 0 && catalog.value) {
+        try {
+          const espnUrl = resolveBundledDataUrl('data/espn-2026-ppr-rankings.json');
+          const espnResp = await fetch(espnUrl);
+          if (espnResp.ok) {
+            const espnPayload = (await espnResp.json()) as {
+              rankings?: Array<{ name: string }>;
+            };
+            const list = espnPayload.rankings ?? [];
+            if (list.length > 0) {
+              const order = parseEspnHostRankings(JSON.stringify(list), catalog.value);
+              if (order.length > 0) {
+                draftState.value = setHostBoardOrder(draftState.value, order);
+                void saveDraftState(draftState.value);
+              }
+            }
+          }
+        } catch {
+          // Non-fatal in unit test environments where fetch may only mock default-catalog.json
+        }
       }
 
       if (storedSim) {
@@ -1051,6 +1074,91 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     replaySession.value = null;
   }
 
+  async function loadBundledProAmDraft(): Promise<void> {
+    if (!catalog.value) {
+      errorBanner.value = 'Catalog not loaded yet.';
+      return;
+    }
+    try {
+      const proAmUrl = resolveBundledDataUrl('data/pro-am-2026-draft.json');
+      const resp = await fetch(proAmUrl);
+      if (!resp.ok) {
+        throw new Error(`Failed to load Pro-Am 2026 draft (${resp.status})`);
+      }
+      const data = (await resp.json()) as {
+        leagueName: string;
+        numTeams: number;
+        userSlot: number;
+        picks: Array<{
+          pickNo: number;
+          round: number;
+          teamSlot: number;
+          playerName: string;
+          isKeeper: boolean;
+        }>;
+      };
+
+      const entries = parseDraftRecap(JSON.stringify(data.picks), catalog.value, data.numTeams);
+      const keeperEntries = entries
+        .filter((e) => e.isKeeper)
+        .map((e) => ({
+          team_slot: e.teamSlot,
+          round: e.round,
+          player_id: e.playerId,
+          player_name: e.playerName,
+        }));
+
+      const basePpr = LEAGUE_PRESETS[0];
+      const proAmLeague: LeagueFormat = cloneLeague({
+        ...basePpr,
+        league_id: 'pro-am-2026',
+        name: data.leagueName || 'Pro-Am Fantasy 2026',
+        platform: 'espn',
+        num_teams: data.numTeams || 12,
+        default_user_slot: data.userSlot ?? 1,
+        keepers: keeperEntries,
+      });
+
+      league.value = proAmLeague;
+      simConfig.value = syncSeatWeightsLength(simConfig.value, proAmLeague.num_teams);
+      initializedKey = '';
+
+      // Preserve baked-in ESPN 2026 hostBoardOrder while resetting picks & setting Greg FC Slot 2 (index 1)
+      let hostOrder = draftState.value.hostBoardOrder;
+      if (hostOrder.length === 0) {
+        try {
+          const espnResp = await fetch(resolveBundledDataUrl('data/espn-2026-ppr-rankings.json'));
+          if (espnResp.ok) {
+            const espnPayload = (await espnResp.json()) as { rankings?: Array<{ name: string }> };
+            hostOrder = parseEspnHostRankings(JSON.stringify(espnPayload.rankings ?? []), catalog.value);
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      draftState.value = {
+        draftId: 'pro-am-2026',
+        userSlot: data.userSlot ?? 1,
+        picks: [],
+        hostBoardOrder: [...hostOrder],
+      };
+
+      replaySession.value = createReplaySession(entries, 'Pro-Am 2026 (Greg FC · Slot 2)', 'audit');
+      platform.value = 'manual';
+      errorBanner.value = null;
+
+      await Promise.all([
+        saveLeagueFormat(league.value),
+        saveSimConfig(simConfig.value),
+        saveDraftState(draftState.value),
+      ]);
+      await runEvaluation();
+    } catch (err) {
+      errorBanner.value = err instanceof Error ? err.message : String(err);
+    }
+  }
+
   async function undoLast(): Promise<void> {
     const next = undoLastPick(draftState.value);
     if (next === draftState.value) {
@@ -1152,6 +1260,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     disconnectSleeper,
     dismissUnmatched,
     loadReplayRecap,
+    loadBundledProAmDraft,
     loadEspnHostRankings,
     setReplayMode,
     stepReplayOne,

@@ -1,0 +1,193 @@
+pickNo,round,teamSlot,teamName,playerName,pos,nflTeam,isKeeper
+1,1,0,Shoughing Around,Ja'Marr Chase,WR,CIN,false
+2,1,1,Greg FC,Christian McCaffrey,RB,SF,false
+3,1,2,Mothers Milk,Puka Nacua,WR,LAR,false
+4,1,3,The Good Guys,Amon-Ra St. Brown,WR,DET,false
+5,1,4,Secret Bagent Man,James Cook III,RB,BUF,false
+6,1,5,The Goffather,Jahmyr Gibbs,RB,DET,true
+7,1,6,Nash Stache Jones,Chase Brown,RB,CIN,false
+8,1,7,Mike's Trust Tree,De'Von Achane,RB,MIA,false
+9,1,8,Taylor Made Championship,Saquon Barkley,RB,PHI,false
+10,1,9,CeeDeez Nutz,CeeDee Lamb,WR,DAL,false
+11,1,10,Someone Feed Starvin' Marvin,Bijan Robinson,RB,ATL,true
+12,1,11,East Villa Park Trading Co.,Omarion Hampton,RB,LAC,false
+13,2,11,East Villa Park Trading Co.,Derrick Henry,RB,BAL,false
+14,2,10,Someone Feed Starvin' Marvin,A.J. Brown,WR,NE,false
+15,2,9,CeeDeez Nutz,Justin Jefferson,WR,MIN,false
+16,2,8,Taylor Made Championship,Jonathan Taylor,RB,IND,true
+17,2,7,Mike's Trust Tree,Josh Allen,QB,BUF,false
+18,2,6,Nash Stache Jones,Drake London,WR,ATL,false
+19,2,5,The Goffather,Trey McBride,TE,ARI,false
+20,2,4,Secret Bagent Man,Brock Bowers,TE,LV,false
+21,2,3,The Good Guys,Ashton Jeanty,RB,LV,false
+22,2,2,Mothers Milk,Jeremiyah Love,RB,ARI,false
+23,2,1,Greg FC,Nico Collins,WR,HOU,false
+24,2,0,Shoughing Around,Kyren Williams,RB,LAR,false
+25,3,0,Shoughing Around,George Pickens,WR,DAL,false
+26,3,1,Greg FC,Chris Olave,WR,NO,false
+27,3,2,Mothers Milk,Garrett Wilson,WR,NYJ,false
+28,3,3,The Good Guys,Tetairoa McMillan,WR,CAR,false
+29,3,4,Secret Bagent Man,Tee Higgins,WR,CIN,false
+30,3,5,The Goffather,Ladd McConkey,WR,LAC,false
+31,3,6,Nash Stache Jones,Malik Nabers,WR,NYG,false
+32,3,7,Mike's Trust Tree,Jaxon Smith-Njigba,WR,SEA,true
+33,3,8,Taylor Made Championship,Lamar Jackson,QB,BAL,false
+34,3,9,CeeDeez Nutz,D'Andre Swift,RB,CHI,false
+35,3,10,Someone Feed Starvin' Marvin,Breece Hall,RB,NYJ,false
+36,3,11,East Villa Park Trading Co.,Davante Adams,WR,LAR,false
+37,4,11,East Villa Park Trading Co.,Kenneth Walker III,RB,KC,true
+38,4,10,Someone Feed Starvin' Marvin,Travis Etienne Jr.,RB,NO,false
+39,4,9,CeeDeez Nutz,Josh Jacobs,RB,GB,false
+40,4,8,Taylor Made Championship,Rome Odunze,WR,CHI,false
+41,4,7,Mike's Trust Tree,Bucky Irving,RB,TB,false
+42,4,6,Nash Stache Jones,Bhayshul Tuten,RB,JAX,false
+43,4,5,The Goffather,David Montgomery,RB,HOU,false
+44,4,4,Secret Bagent Man,Luther Burden III,WR,CHI,false
+45,4,3,The Good Guys,Zay Flowers,WR,BAL,false
+46,4,2,Mothers Milk,Tyler Warren,TE,IND,false
+47,4,1,Greg FC,Jaylen Waddle,WR,DEN,false
+48,4,0,Shoughing Around,Jadarian Price,RB,SEA,false
+49,5,0,Shoughing Around,DJ Moore,WR,BUF,false
+50,5,1,Greg FC,Rhamondre Stevenson,RB,NE,false
+51,5,2,Mothers Milk,Jayden Daniels,QB,WAS,false
+52,5,3,The Good Guys,Drake Maye,QB,NE,false
+53,5,4,Secret Bagent Man,Terry McLaurin,WR,WAS,false
+54,5,5,The Goffather,Jameson Williams,WR,DET,false
+55,5,6,Nash Stache Jones,Joe Burrow,QB,CIN,false
+56,5,7,Mike's Trust Tree,Carnell Tate,WR,TEN,false
+57,5,8,East Villa Park Trading Co.,Kyle Pitts Sr.,TE,ATL,false
+58,5,9,CeeDeez Nutz,TreVeyon Henderson,RB,NE,false
+59,5,10,Someone Feed Starvin' Marvin,Marvin Harrison Jr.,WR,HOU,false
+60,5,11,East Villa Park Trading Co.,Courtland Sutton,WR,DEN,false
+61,6,11,East Villa Park Trading Co.,Caleb Williams,QB,CHI,false
+62,6,10,Someone Feed Starvin' Marvin,Mike Evans,WR,SF,false
+63,6,9,CeeDeez Nutz,Parker Washington,WR,JAX,false
+64,6,8,Taylor Made Championship,Sam LaPorta,TE,DET,false
+65,6,7,Mike's Trust Tree,Michael Pittman Jr.,WR,PIT,false
+66,6,6,Nash Stache Jones,Christian Watson,WR,GB,false
+67,6,5,The Goffather,Jalen Hurts,QB,PHI,false
+68,6,4,Secret Bagent Man,Justin Herbert,QB,LAC,false
+69,6,3,The Good Guys,Harold Fannin Jr.,TE,CLE,false
+70,6,2,Mothers Milk,Tony Pollard,RB,TEN,false
+71,6,1,Greg FC,Emeka Egbuka,WR,TB,true
+72,6,0,Shoughing Around,Dak Prescott,QB,DAL,false
+73,7,0,Shoughing Around,DeVonta Smith,WR,PHI,true
+74,7,1,Greg FC,Jaylen Warren,RB,PIT,false
+75,7,2,Mothers Milk,DK Metcalf,WR,PIT,false
+76,7,3,The Good Guys,Rico Dowdle,RB,PIT,false
+77,7,4,Secret Bagent Man,Kyle Monangai,RB,CHI,false
+78,7,5,The Goffather,Stefon Diggs,WR,WAS,false
+79,7,6,Nash Stache Jones,Tucker Kraft,TE,GB,false
+80,7,7,Mike's Trust Tree,Chuba Hubbard,RB,CAR,false
+81,7,8,Taylor Made Championship,Aaron Jones Sr.,RB,MIN,false
+82,7,9,CeeDeez Nutz,Kenny Gainwell,RB,TB,false
+83,7,10,Someone Feed Starvin' Marvin,Trevor Lawrence,QB,JAX,false
+84,7,11,East Villa Park Trading Co.,Michael Wilson,WR,ARI,false
+85,8,11,East Villa Park Trading Co.,George Kittle,TE,SF,false
+86,8,10,Someone Feed Starvin' Marvin,Brian Thomas Jr.,WR,JAX,false
+87,8,9,CeeDeez Nutz,Colston Loveland,TE,CHI,true
+88,8,8,Taylor Made Championship,Alec Pierce,WR,IND,false
+89,8,7,Mike's Trust Tree,Travis Kelce,TE,KC,false
+90,8,6,Nash Stache Jones,Javonte Williams,RB,DAL,true
+91,8,5,The Goffather,Jonathon Brooks,RB,CAR,false
+92,8,4,Secret Bagent Man,Jordan Addison,WR,MIN,false
+93,8,3,The Good Guys,Matthew Golden,WR,GB,false
+94,8,2,Mothers Milk,Jaxson Dart,QB,NYG,false
+95,8,1,Greg FC,Jake Ferguson,TE,DAL,false
+96,8,0,Shoughing Around,Dallas Goedert,TE,PHI,false
+97,9,0,Shoughing Around,Texans D/ST,D/ST,HOU,false
+98,9,1,Greg FC,J.K. Dobbins,RB,JAX,false
+99,9,2,Mothers Milk,Rashee Rice,WR,KC,true
+100,9,3,The Good Guys,Rachaad White,RB,WAS,false
+101,9,4,Secret Bagent Man,Cam Skattebo,RB,NYG,true
+102,9,5,The Goffather,Chris Godwin Jr.,WR,TB,false
+103,9,6,Nash Stache Jones,Quentin Johnston,WR,LAC,false
+104,9,7,Mike's Trust Tree,Mark Andrews,TE,BAL,false
+105,9,8,Taylor Made Championship,Matthew Stafford,QB,LAR,false
+106,9,9,CeeDeez Nutz,Xavier Worthy,WR,KC,false
+107,9,10,Someone Feed Starvin' Marvin,Brandon Aubrey,K,DAL,false
+108,9,11,East Villa Park Trading Co.,RJ Harvey,RB,DEN,false
+109,10,11,East Villa Park Trading Co.,Jakobi Meyers,WR,JAX,false
+110,10,10,Someone Feed Starvin' Marvin,Jayden Reed,WR,GB,false
+111,10,9,CeeDeez Nutz,Deebo Samuel Sr.,WR,SF,false
+112,10,8,Taylor Made Championship,Romeo Doubs,WR,NE,false
+113,10,7,Mike's Trust Tree,Wan'Dale Robinson,WR,TEN,false
+114,10,6,Nash Stache Jones,Blake Corum,RB,LAR,false
+115,10,5,The Goffather,Isaiah Likely,TE,NYG,false
+116,10,4,Secret Bagent Man,Jacory Croskey-Merritt,RB,WAS,false
+117,10,3,The Good Guys,Khalil Shakir,WR,BUF,false
+118,10,2,Mothers Milk,Travis Hunter,WR,JAX,false
+119,10,1,Greg FC,Josh Downs,WR,KC,false
+120,10,0,Shoughing Around,Tyjae Spears,RB,TEN,false
+121,11,0,Shoughing Around,Makai Lemon,WR,PHI,false
+122,11,1,Greg FC,Isiah Pacheco,RB,DET,false
+123,11,2,Mothers Milk,Brock Purdy,QB,SF,false
+124,11,3,The Good Guys,Bo Nix,QB,DEN,false
+125,11,4,Secret Bagent Man,Patrick Mahomes,QB,KC,false
+126,11,5,The Goffather,Jared Goff,QB,DET,false
+127,11,6,Nash Stache Jones,Zach Charbonnet,RB,SEA,false
+128,11,7,Mike's Trust Tree,De'Zhaun Stribling,WR,SF,false
+129,11,8,Taylor Made Championship,KC Concepcion,WR,CLE,false
+130,11,9,CeeDeez Nutz,Jordan Mason,RB,MIN,false
+131,11,10,Someone Feed Starvin' Marvin,Dalton Kincaid,TE,BUF,false
+132,11,11,East Villa Park Trading Co.,Tyler Allgeier,RB,ARI,false
+133,12,11,East Villa Park Trading Co.,Chargers D/ST,D/ST,LAC,false
+134,12,10,Someone Feed Starvin' Marvin,MarShawn Lloyd,RB,GB,false
+135,12,9,CeeDeez Nutz,Jerry Jeudy,WR,CLE,false
+136,12,8,Taylor Made Championship,Broncos D/ST,D/ST,DEN,false
+137,12,7,Mike's Trust Tree,Woody Marks,RB,HOU,false
+138,12,6,Nash Stache Jones,Rashid Shaheed,WR,SEA,false
+139,12,5,The Goffather,Jalen Coker,WR,CAR,false
+140,12,4,Secret Bagent Man,Rams D/ST,D/ST,LAR,false
+141,12,3,The Good Guys,T.J. Hockenson,TE,MIN,false
+142,12,2,Mothers Milk,Cameron Dicker,K,LAC,false
+143,12,1,Greg FC,Juwan Johnson,TE,NO,false
+144,12,0,Shoughing Around,Tyler Shough,QB,NO,false
+145,13,0,Shoughing Around,Jason Myers,K,SEA,false
+146,13,1,Greg FC,Kyler Murray,QB,MIN,false
+147,13,2,Mothers Milk,Jalen McMillan,WR,TB,false
+148,13,3,The Good Guys,Seahawks D/ST,D/ST,SEA,false
+149,13,4,Secret Bagent Man,Hunter Henry,TE,NE,false
+150,13,5,The Goffather,Chris Rodriguez Jr.,RB,JAX,false
+151,13,6,Nash Stache Jones,Baker Mayfield,QB,TB,false
+152,13,7,Mike's Trust Tree,Ka'imi Fairbairn,K,HOU,false
+153,13,8,Taylor Made Championship,Eddy Pineiro,K,SF,false
+154,13,9,CeeDeez Nutz,Sam Darnold,QB,SEA,false
+155,13,10,Someone Feed Starvin' Marvin,Brian Robinson Jr.,RB,ATL,false
+156,13,11,East Villa Park Trading Co.,Harrison Butker,K,KC,false
+157,14,11,East Villa Park Trading Co.,Calvin Ridley,WR,TEN,false
+158,14,10,Someone Feed Starvin' Marvin,Mike Washington Jr.,RB,LV,false
+159,14,9,CeeDeez Nutz,Steelers D/ST,D/ST,PIT,false
+160,14,8,Taylor Made Championship,Tre Tucker,WR,LV,false
+161,14,7,Mike's Trust Tree,Ravens D/ST,D/ST,BAL,false
+162,14,6,Nash Stache Jones,Dylan Sampson,RB,CLE,false
+163,14,5,The Goffather,Harrison Mevis,K,LAR,false
+164,14,4,Secret Bagent Man,Jake Bates,K,DET,false
+165,14,3,The Good Guys,Cam Little,K,JAX,false
+166,14,2,Mothers Milk,Alvin Kamara,RB,NO,false
+167,14,1,Greg FC,Blake Grupe,K,LAR,false
+168,14,0,Shoughing Around,Tank Dell,WR,HOU,false
+169,15,0,Shoughing Around,Brenton Strange,TE,JAX,false
+170,15,1,Greg FC,Eagles D/ST,D/ST,PHI,false
+171,15,2,Mothers Milk,Daniel Jones,QB,ATL,false
+172,15,3,The Good Guys,Keenan Allen,WR,SF,false
+173,15,4,Secret Bagent Man,Zavion Thomas,WR,CHI,false
+174,15,5,The Goffather,Patriots D/ST,D/ST,NE,false
+175,15,6,Nash Stache Jones,Tyler Loop,K,BAL,false
+176,15,7,Mike's Trust Tree,Jordan Love,QB,GB,false
+177,15,8,Taylor Made Championship,Kenyon Sadiq,TE,NYJ,false
+178,15,9,CeeDeez Nutz,Adonai Mitchell,WR,NYJ,false
+179,15,10,Someone Feed Starvin' Marvin,Malik Washington,WR,MIA,false
+180,15,11,Taylor Made Championship,Rashod Bateman,WR,BAL,false
+181,16,11,East Villa Park Trading Co.,Malik Willis,QB,MIA,false
+182,16,10,Someone Feed Starvin' Marvin,Lions D/ST,D/ST,DET,false
+183,16,9,CeeDeez Nutz,Chris Boswell,K,PIT,false
+184,16,8,Taylor Made Championship,Pat Freiermuth,TE,PIT,false
+185,16,7,Mike's Trust Tree,Justice Hill,RB,BAL,false
+186,16,6,Nash Stache Jones,Vikings D/ST,D/ST,MIN,false
+187,16,5,The Goffather,Denzel Boston,WR,CLE,false
+188,16,4,Secret Bagent Man,Cooper Kupp,WR,SEA,false
+189,16,3,The Good Guys,Quinshon Judkins,RB,CLE,true
+190,16,2,Mothers Milk,Browns D/ST,D/ST,CLE,false
+191,16,1,Greg FC,Jordyn Tyson,WR,NO,false
+192,16,0,Shoughing Around,Dontayvion Wicks,WR,PHI,false

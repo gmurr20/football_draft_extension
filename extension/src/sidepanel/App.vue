@@ -52,6 +52,7 @@ const {
   disconnectSleeper,
   dismissUnmatched,
   loadReplayRecap,
+  loadBundledProAmDraft,
   loadEspnHostRankings,
   setReplayMode,
   stepReplayOne,
@@ -157,6 +158,7 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
       :on-the-clock="evaluation?.onTheClock ?? false"
       :host-rankings-count="draftState.hostBoardOrder.length"
       @load-recap="loadReplayRecap"
+      @load-bundled-pro-am="loadBundledProAmDraft"
       @load-host-rankings="loadEspnHostRankings"
       @set-mode="setReplayMode"
       @step-one="stepReplayOne"

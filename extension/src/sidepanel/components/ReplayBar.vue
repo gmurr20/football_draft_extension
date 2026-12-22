@@ -23,6 +23,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'load-recap', rawText: string, label: string): void;
+  (e: 'load-bundled-pro-am'): void;
   (e: 'load-host-rankings', rawText: string): void;
   (e: 'set-mode', mode: ReplayMode): void;
   (e: 'step-one'): void;
@@ -164,22 +165,11 @@ async function onRanksFileChange(event: Event): Promise<void> {
 
       <button
         type="button"
-        class="ranks-btn tabular"
-        :class="{
-          'is-open': activeDrawer === 'ranks',
-          'has-ranks': props.hostRankingsCount > 0,
-        }"
-        :title="
-          props.hostRankingsCount > 0
-            ? `${props.hostRankingsCount} ESPN host rankings loaded`
-            : 'Upload ESPN preseason rankings for opponent host board'
-        "
-        @click="toggleDrawer('ranks')"
+        class="ranks-btn has-ranks"
+        title="Load baked-in Pro-Am 2026 draft board (192 picks, 12 keepers, Greg FC Slot 2) with ESPN 2026 PPR board"
+        @click="emit('load-bundled-pro-am')"
       >
-        <span>ESPN Ranks</span>
-        <span v-if="props.hostRankingsCount > 0" class="ranks-count">
-          {{ props.hostRankingsCount }}
-        </span>
+        <span>Pro-Am 2026</span>
       </button>
     </div>
 
