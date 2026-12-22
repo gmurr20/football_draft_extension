@@ -8,27 +8,27 @@
 
 export const ESPN_SELECTORS = {
   draftRoomRoot:
-    '[data-testid="draft-app"], [data-testid="espn-draft-room"], .draft-container, .draft-board-container, #fitt-analytics',
+    '[data-testid="draft-app"], [data-testid="espn-draft-room"], [class*="draft-app"], [class*="DraftRoom"], .draft-container, .draft-board-container',
   pickHistoryContainer:
-    '[data-testid="pick-history"], [data-testid="pick-history-list"], .picklist, .pick-history__list, .draft-column__list',
+    '[data-testid="pick-history"], [data-testid="pick-history-list"], [class*="pick-history"], [class*="pickHistory"], [class*="picklist"], [class*="PickHistory"], [class*="DraftLog"], .draft-column__list',
   pickHistoryItem:
-    '[data-testid="pick-history-item"], .picklist__item, .pick-history__item, .draft-column__item',
+    '[data-testid="pick-history-item"], [class*="pick-message"], [class*="PickMessage"], [class*="pick-history__item"], [class*="pickItem"], .picklist__item, .draft-column__item',
   pickNo:
-    '[data-testid="pick-number"], .picklist__pick-number, .pick-history__pick-no, .pick-number',
+    '[data-testid="pick-number"], [class*="pick-number"], [class*="pickNumber"], .picklist__pick-number, .pick-history__pick-no',
   pickPlayerName:
-    '[data-testid="pick-player-name"], .picklist__player-name, .playerinfo__playername, .player-column__athlete span',
+    '[data-testid="pick-player-name"], [class*="pick-player"], [class*="playerinfo__playername"], [class*="player-column__athlete"] span, [class*="player-column__athlete"] a, .picklist__player-name, .AnchorLink',
   pickPlayerMeta:
-    '[data-testid="pick-player-meta"], .picklist__player-meta, .playerinfo__playerpos, .player-column__position',
+    '[data-testid="pick-player-meta"], [class*="pick-player-meta"], [class*="playerinfo__playerpos"], [class*="player-column__position"], .picklist__player-meta',
   pickTeamSlot:
-    '[data-testid="pick-team-slot"], .picklist__team-name, .pick-history__team, .team-slot',
+    '[data-testid="pick-team-slot"], [class*="pick-team"], [class*="team-name"], .picklist__team-name, .team-slot',
   playerQueueContainer:
-    '[data-testid="player-queue"], [data-testid="available-players"], .players-table, .draft-players-table',
+    '[data-testid="player-queue"], [data-testid="available-players"], [class*="players-table"], [class*="draft-players"], [class*="PlayerTable"], .players-table',
   playerQueueRow:
-    '[data-testid="player-row"], .players-table .Table__TR--lg, .draft-players-table tbody tr, .player-row',
+    '[data-testid="player-row"], [class*="players-table"] [class*="Table__TR"], [class*="draft-players"] tr, [class*="playerTableRow"], .players-table .Table__TR--lg, .player-row',
   queuePlayerName:
-    '[data-testid="queue-player-name"], .player-column__athlete a, .playerinfo__playername, .AnchorLink',
+    '[data-testid="queue-player-name"], [class*="player-column__athlete"] a, [class*="player-column__athlete"] span, [class*="playerinfo__playername"], .AnchorLink',
   queuePlayerPosTeam:
-    '[data-testid="queue-player-meta"], .player-column__position, .playerinfo__playerteam, .playerinfo__playerpos',
+    '[data-testid="queue-player-meta"], [class*="player-column__position"], [class*="playerinfo__playerteam"], [class*="playerinfo__playerpos"]',
 } as const;
 
 export const ESPN_DOM_ATTRS = {

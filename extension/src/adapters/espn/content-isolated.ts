@@ -217,7 +217,7 @@ export function startEspnIsolatedObserver(): () => void {
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   const emitSnapshot = () => {
-    const root = queryEspnFirst(document, 'draftRoomRoot') ?? document;
+    const root = queryEspnFirst(document, 'draftRoomRoot') ?? document.body ?? document;
     const { rawPicks, rawQueue } = scrapeEspnDomSnapshot(root);
     if (rawPicks.length === 0 && rawQueue.length === 0) {
       return;
@@ -238,6 +238,61 @@ export function startEspnIsolatedObserver(): () => void {
     });
   };
 
+  // Same-origin authenticated `mDraftDetail` poller (works even when ESPN changes React DOM class names)
+  let lastApiPickCount = -1;
+  let apiPollTimer: ReturnType<typeof setInterval> | null = null;
+  const pollEspnDraftDetail = async () => {
+    if (!context.leagueId || !context.seasonId) return;
+    try {
+      const apiUrl =
+        `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/${context.seasonId}` +
+        `/segments/0/leagues/${context.leagueId}?view=mDraftDetail`;
+      const resp = await fetch(apiUrl, {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      if (!resp.ok) return;
+      const json = (await resp.json()) as {
+        draftDetail?: {
+          picks?: Array<{
+            overallPickNumber?: number;
+            roundId?: number;
+            teamId?: number;
+            playerId?: number;
+            keeper?: boolean;
+          }>;
+        };
+      };
+      const picks = json.draftDetail?.picks;
+      if (!Array.isArray(picks) || picks.length === 0 || picks.length === lastApiPickCount) {
+        return;
+      }
+      lastApiPickCount = picks.length;
+      const apiRawPicks: RawEspnDomPick[] = picks
+        .filter((p) => typeof p.playerId === 'number' && p.playerId > 0)
+        .map((p) => ({
+          pickNo: p.overallPickNumber ?? null,
+          round: p.roundId ?? null,
+          teamSlot: typeof p.teamId === 'number' ? p.teamId - 1 : null,
+          playerName: '',
+          espnPlayerId: String(p.playerId),
+          isKeeper: Boolean(p.keeper),
+        }));
+      if (apiRawPicks.length > 0) {
+        sendRuntimeMessageSafe({
+          type: 'ESPN_DRAFT_SNAPSHOT',
+          draftId: context.draftId,
+          rawPicks: apiRawPicks,
+          rawQueue: [],
+          timestampMs: Date.now(),
+        });
+      }
+    } catch {
+      // Silently ignore network/CORS errors on mock rooms without mDraftDetail persistence
+    }
+  };
+
   const scheduleEmit = () => {
     if (debounceTimer !== null) {
       clearTimeout(debounceTimer);
@@ -248,7 +303,8 @@ export function startEspnIsolatedObserver(): () => void {
     }, MUTATION_DEBOUNCE_MS);
   };
 
-  const observeTarget = queryEspnFirst(document, 'draftRoomRoot') ?? document.body;
+  // Always observe `document.body` so late-mounting React portals/draft boards are never missed
+  const observeTarget = document.body ?? document.documentElement;
   const observer = new MutationObserver(() => {
     scheduleEmit();
   });
@@ -284,10 +340,14 @@ export function startEspnIsolatedObserver(): () => void {
 
   window.addEventListener('message', handleWindowMessage);
 
-  // Perform initial DOM snapshot & optional same-origin `mSettings` import
+  // Perform initial DOM snapshot & optional same-origin `mSettings` + `mDraftDetail` polling
   emitSnapshot();
   if (context.leagueId && context.seasonId) {
     void fetchAndEmitLeagueSettings(context.leagueId, context.seasonId);
+    void pollEspnDraftDetail();
+    apiPollTimer = setInterval(() => {
+      void pollEspnDraftDetail();
+    }, 2500);
   }
 
   return () => {
@@ -296,6 +356,10 @@ export function startEspnIsolatedObserver(): () => void {
     if (debounceTimer !== null) {
       clearTimeout(debounceTimer);
       debounceTimer = null;
+    }
+    if (apiPollTimer !== null) {
+      clearInterval(apiPollTimer);
+      apiPollTimer = null;
     }
   };
 }
