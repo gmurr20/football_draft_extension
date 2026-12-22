@@ -1,0 +1,13 @@
+[package]
+name = "draft-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Offline CLI for Pre-Draft Format Discovery, waiver floor calibration, and CRN parity checks"
+
+[dependencies]
+draft-sim-core = { path = "../draft-sim-core", features = ["parallel"] }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true

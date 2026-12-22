@@ -1,0 +1,24 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+
+# Node / Extension
+/extension/node_modules/
+/extension/dist/
+/extension/.vite/
+
+# WASM generated build outputs (rebuilt via wasm-pack)
+/extension/src/wasm/*.wasm
+/extension/src/wasm/*.js
+/extension/src/wasm/*.d.ts
+/extension/src/wasm/package.json
+/extension/src/wasm/.gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# OS / Editor
+.DS_Store
+*.log

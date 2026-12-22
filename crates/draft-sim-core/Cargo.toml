@@ -1,0 +1,17 @@
+[package]
+name = "draft-sim-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Pure Rust format-agnostic fantasy football CRN draft simulation kernel"
+
+[features]
+default = []
+parallel = ["dep:rayon"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ts-rs.workspace = true
+rayon = { workspace = true, optional = true }

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://draft-copilot.local/schemas/league-format.schema.json",
+  "title": "DraftCopilotLeagueFormat",
+  "type": "object",
+  "required": [
+    "schema_version", "league_id", "name", "platform",
+    "num_teams", "draft_type", "third_round_reversal",
+    "default_user_slot", "num_weeks", "week_weights",
+    "roster_slots", "scoring", "keepers"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "league_id": { "type": "string", "minLength": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "platform": { "type": "string", "enum": ["espn", "sleeper", "manual"] },
+    "num_teams": { "type": "integer", "minimum": 4, "maximum": 20 },
+    "draft_type": { "type": "string", "enum": ["snake", "linear"] },
+    "third_round_reversal": { "type": "boolean" },
+    "default_user_slot": { "type": "integer", "minimum": 0, "maximum": 19 },
+    "num_weeks": { "type": "integer", "minimum": 1, "maximum": 18 },
+    "week_weights": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 18,
+      "items": { "type": "number", "minimum": 0.0, "maximum": 5.0 }
+    },
+    "roster_slots": {
+      "type": "object",
+      "required": ["qb", "rb", "wr", "te", "flex", "superflex", "k", "dst", "bench"],
+      "additionalProperties": false,
+      "properties": {
+        "qb": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "rb": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "wr": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "te": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "flex": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "superflex": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "k": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "dst": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "bench": { "type": "integer", "minimum": 0, "maximum": 15 }
+      }
+    },
+    "scoring": {
+      "type": "object",
+      "required": [
+        "pass_yd_pts", "pass_td_pts", "int_pts",
+        "rush_yd_pts", "rush_td_pts",
+        "rec_pts", "rec_yd_pts", "rec_td_pts",
+        "rec_rb_bonus", "rec_wr_bonus", "rec_te_bonus",
+        "fumble_lost_pts", "two_pt_conv_pts",
+        "fg_0_39_pts", "fg_40_49_pts", "fg_50_plus_pts",
+        "xp_made_pts", "dst_multiplier"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pass_yd_pts": { "type": "number" },
+        "pass_td_pts": { "type": "number" },
+        "int_pts": { "type": "number" },
+        "rush_yd_pts": { "type": "number" },
+        "rush_td_pts": { "type": "number" },
+        "rec_pts": { "type": "number" },
+        "rec_yd_pts": { "type": "number" },
+        "rec_td_pts": { "type": "number" },
+        "rec_rb_bonus": { "type": "number" },
+        "rec_wr_bonus": { "type": "number" },
+        "rec_te_bonus": { "type": "number" },
+        "fumble_lost_pts": { "type": "number" },
+        "two_pt_conv_pts": { "type": "number" },
+        "fg_0_39_pts": { "type": "number" },
+        "fg_40_49_pts": { "type": "number" },
+        "fg_50_plus_pts": { "type": "number" },
+        "xp_made_pts": { "type": "number" },
+        "dst_multiplier": { "type": "number" }
+      }
+    },
+    "keepers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["team_slot", "round", "player_name"],
+        "additionalProperties": false,
+        "properties": {
+          "team_slot": { "type": "integer", "minimum": 0, "maximum": 19 },
+          "round": { "type": "integer", "minimum": 1, "maximum": 30 },
+          "player_id": { "type": ["integer", "null"] },
+          "player_name": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "league_id": "espn-12tm-ppr-1k",
+  "name": "ESPN 12-Team PPR (1 Keeper)",
+  "platform": "espn",
+  "num_teams": 12,
+  "draft_type": "snake",
+  "third_round_reversal": false,
+  "default_user_slot": 4,
+  "num_weeks": 17,
+  "week_weights": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.25,
+    1.35,
+    1.5
+  ],
+  "roster_slots": {
+    "qb": 1,
+    "rb": 2,
+    "wr": 2,
+    "te": 1,
+    "flex": 1,
+    "superflex": 0,
+    "k": 1,
+    "dst": 1,
+    "bench": 7
+  },
+  "scoring": {
+    "pass_yd_pts": 0.04,
+    "pass_td_pts": 4.0,
+    "int_pts": -2.0,
+    "rush_yd_pts": 0.1,
+    "rush_td_pts": 6.0,
+    "rec_pts": 1.0,
+    "rec_yd_pts": 0.1,
+    "rec_td_pts": 6.0,
+    "rec_rb_bonus": 0.0,
+    "rec_wr_bonus": 0.0,
+    "rec_te_bonus": 0.0,
+    "fumble_lost_pts": -2.0,
+    "two_pt_conv_pts": 2.0,
+    "fg_0_39_pts": 3.0,
+    "fg_40_49_pts": 4.0,
+    "fg_50_plus_pts": 5.0,
+    "xp_made_pts": 1.0,
+    "dst_multiplier": 1.0
+  },
+  "keepers": [
+    {
+      "team_slot": 0,
+      "round": 6,
+      "player_id": 23,
+      "player_name": "Bucky Irving"
+    },
+    {
+      "team_slot": 1,
+      "round": 5,
+      "player_id": 14,
+      "player_name": "Brian Thomas Jr."
+    },
+    {
+      "team_slot": 2,
+      "round": 8,
+      "player_id": 21,
+      "player_name": "Ladd McConkey"
+    },
+    {
+      "team_slot": 3,
+      "round": 4,
+      "player_id": 15,
+      "player_name": "Brock Bowers"
+    },
+    {
+      "team_slot": 4,
+      "round": 7,
+      "player_id": 29,
+      "player_name": "Chase Brown"
+    },
+    {
+      "team_slot": 5,
+      "round": 9,
+      "player_id": 26,
+      "player_name": "Jaxon Smith-Njigba"
+    },
+    {
+      "team_slot": 6,
+      "round": 6,
+      "player_id": 31,
+      "player_name": "Jayden Daniels"
+    },
+    {
+      "team_slot": 7,
+      "round": 10,
+      "player_id": 79,
+      "player_name": "Bo Nix"
+    },
+    {
+      "team_slot": 8,
+      "round": 3,
+      "player_id": 11,
+      "player_name": "De'Von Achane"
+    },
+    {
+      "team_slot": 9,
+      "round": 5,
+      "player_id": 20,
+      "player_name": "Trey McBride"
+    },
+    {
+      "team_slot": 10,
+      "round": 4,
+      "player_id": 25,
+      "player_name": "Kyren Williams"
+    },
+    {
+      "team_slot": 11,
+      "round": 11,
+      "player_id": 89,
+      "player_name": "Tyrone Tracy Jr."
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Draft Copilot",
+  "description": "Format-agnostic Rust/WASM fantasy football draft simulator inside Chrome's Side Panel.",
+  "version": "0.1.0",
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://api.sleeper.app/*",
+    "https://fantasy.espn.com/*",
+    "https://sleeper.com/*"
+  ],
+  "action": {
+    "default_title": "Open Draft Copilot"
+  },
+  "side_panel": {
+    "default_path": "src/sidepanel/index.html"
+  },
+  "background": {
+    "service_worker": "src/background/service-worker.ts",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://fantasy.espn.com/*"
+      ],
+      "js": [
+        "src/adapters/espn/content-isolated.ts"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  }
+}

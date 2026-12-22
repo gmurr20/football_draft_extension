@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/draft-sim-core",
+    "crates/draft-sim-wasm",
+    "crates/draft-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+ts-rs = "10.1"
+wasm-bindgen = "0.2"
+serde-wasm-bindgen = "0.6"
+rayon = "1.10"
+clap = { version = "4.5", features = ["derive"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

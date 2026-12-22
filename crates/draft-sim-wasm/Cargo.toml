@@ -1,0 +1,17 @@
+[package]
+name = "draft-sim-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Pure synchronous WebAssembly wrapper around draft-sim-core (zero browser/storage/network APIs)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+draft-sim-core = { path = "../draft-sim-core" }
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+serde-wasm-bindgen.workspace = true

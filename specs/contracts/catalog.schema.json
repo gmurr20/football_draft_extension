@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://draft-copilot.local/schemas/catalog.schema.json",
+  "title": "DraftCopilotCatalog",
+  "type": "object",
+  "required": ["schema_version", "season", "source", "generated_at", "players"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "season": { "type": "integer", "minimum": 2024, "maximum": 2100 },
+    "source": { "type": "string", "minLength": 1 },
+    "generated_at": { "type": "string", "minLength": 1 },
+    "players": {
+      "type": "array",
+      "minItems": 250,
+      "maxItems": 512,
+      "items": { "$ref": "#/$defs/PlayerRecord" }
+    }
+  },
+  "$defs": {
+    "RawStatBlock": {
+      "type": "object",
+      "required": [
+        "pass_yds", "pass_td", "interceptions",
+        "rush_yds", "rush_td",
+        "rec", "rec_yds", "rec_td",
+        "fumbles_lost", "two_pt_conv",
+        "fg_0_39", "fg_40_49", "fg_50_plus", "xp_made",
+        "dst_base_ppg"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pass_yds": { "type": "number", "minimum": 0 },
+        "pass_td": { "type": "number", "minimum": 0 },
+        "interceptions": { "type": "number", "minimum": 0 },
+        "rush_yds": { "type": "number", "minimum": -20 },
+        "rush_td": { "type": "number", "minimum": 0 },
+        "rec": { "type": "number", "minimum": 0 },
+        "rec_yds": { "type": "number", "minimum": -20 },
+        "rec_td": { "type": "number", "minimum": 0 },
+        "fumbles_lost": { "type": "number", "minimum": 0 },
+        "two_pt_conv": { "type": "number", "minimum": 0 },
+        "fg_0_39": { "type": "number", "minimum": 0 },
+        "fg_40_49": { "type": "number", "minimum": 0 },
+        "fg_50_plus": { "type": "number", "minimum": 0 },
+        "xp_made": { "type": "number", "minimum": 0 },
+        "dst_base_ppg": { "type": "number", "minimum": -10 }
+      }
+    },
+    "PlayerRecord": {
+      "type": "object",
+      "required": [
+        "id", "name", "team", "pos_id", "bye_week",
+        "external_ids", "raw_stats", "contingent_stats", "ceiling_stats",
+        "starter_id", "injury_prob", "breakout_prob", "consensus_adp"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "integer", "minimum": 0, "maximum": 511 },
+        "name": { "type": "string", "minLength": 1 },
+        "team": { "type": "string", "minLength": 2, "maxLength": 4 },
+        "pos_id": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "bye_week": { "type": "integer", "minimum": 0, "maximum": 18 },
+        "external_ids": {
+          "type": "object",
+          "required": ["sleeper_id", "espn_id"],
+          "additionalProperties": false,
+          "properties": {
+            "sleeper_id": { "type": ["string", "null"] },
+            "espn_id": { "type": ["string", "null"] }
+          }
+        },
+        "raw_stats": { "$ref": "#/$defs/RawStatBlock" },
+        "contingent_stats": {
+          "anyOf": [{ "$ref": "#/$defs/RawStatBlock" }, { "type": "null" }]
+        },
+        "ceiling_stats": {
+          "anyOf": [{ "$ref": "#/$defs/RawStatBlock" }, { "type": "null" }]
+        },
+        "starter_id": { "type": "integer", "minimum": -1, "maximum": 511 },
+        "injury_prob": { "type": "number", "minimum": 0.0, "maximum": 0.6 },
+        "breakout_prob": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "consensus_adp": { "type": "number", "minimum": 1.0, "maximum": 999.0 }
+      }
+    }
+  }
+}
