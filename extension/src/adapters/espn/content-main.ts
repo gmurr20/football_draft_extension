@@ -17,7 +17,7 @@ export const ESPN_WS_READY_TAG = 'DRAFT_COPILOT_ESPN_WS_READY' as const;
 export const ESPN_ALLOWED_ORIGIN = 'https://fantasy.espn.com' as const;
 
 const ALLOWLIST_FRAME_RE = /\b(?:SELECTED|AUTOPICK)\b/;
-const MAX_FORWARDED_FRAME_LEN = 4096;
+const MAX_FORWARDED_FRAME_LEN = 65536;
 const MAX_BUFFERED_FRAMES = 400;
 
 interface EspnMainWindow extends Window {
@@ -68,10 +68,17 @@ export function installPassiveEspnWsObserver(win: EspnMainWindow = window as Esp
     construct(target, argArray, newTarget) {
       const ws = Reflect.construct(target, argArray, newTarget) as WebSocket;
 
+      const seenCmds = new Set<string>();
       ws.addEventListener('message', (event: MessageEvent) => {
         if (typeof event.data !== 'string') return;
         const frame = event.data.trim();
-        if (!frame || !ALLOWLIST_FRAME_RE.test(frame)) return;
+        if (!frame) return;
+        const cmdMatch = frame.match(/^([A-Z_]{2,24})\b/);
+        if (cmdMatch && !seenCmds.has(cmdMatch[1]) && seenCmds.size < 15) {
+          seenCmds.add(cmdMatch[1]);
+          console.info('[Draft Copilot ESPN] WS cmd seen:', cmdMatch[1], `len=${frame.length}`);
+        }
+        if (!ALLOWLIST_FRAME_RE.test(frame)) return;
 
         const sanitized =
           frame.length > MAX_FORWARDED_FRAME_LEN

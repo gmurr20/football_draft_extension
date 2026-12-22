@@ -355,6 +355,14 @@ export function startEspnIsolatedObserver(): () => void {
         credentials: 'include',
         headers: { Accept: 'application/json' },
       });
+      if (resp.status === 404) {
+        // Public mock drafts do not expose mDraftDetail; stop polling to avoid 404 spam
+        if (apiPollTimer !== null) {
+          clearInterval(apiPollTimer);
+          apiPollTimer = null;
+        }
+        return;
+      }
       if (!resp.ok) return;
       const json = (await resp.json()) as {
         draftDetail?: {
@@ -454,7 +462,7 @@ export function startEspnIsolatedObserver(): () => void {
       const info = Number.isFinite(n) ? espnPlayerCache.get(n) : undefined;
       resolved.push({
         ...p,
-        pickNo: p.pickNo ?? seqPickNo,
+        pickNo: seqPickNo,
         playerName: p.playerName || info?.fullName || '',
         posTeamText: p.posTeamText || info?.posLabel || undefined,
       });
@@ -484,19 +492,30 @@ export function startEspnIsolatedObserver(): () => void {
     // Support multi-line catch-up bursts separated by newlines
     const lines = data.frame.split(/\r?\n/);
     if (wsPicksByKey.size < 3 && lines.length > 0) {
-      console.info('[Draft Copilot ESPN] WS sample line:', lines[0].slice(0, 120));
+      console.info('[Draft Copilot ESPN] WS sample line:', lines[0].slice(0, 120), `(lines=${lines.length})`);
     }
     let added = false;
     for (const line of lines) {
       const parsed = parseEspnWsPickFrame(line);
       if (!parsed || !parsed.playerId) continue;
 
-      const key = `${parsed.pickNo ?? 'seq'}:${parsed.playerId}`;
+      const pidNum = Number(parsed.playerId);
+      if (!Number.isFinite(pidNum) || pidNum === 0 || pidNum === -1) continue;
+
+      // Live ESPN `SELECTED <teamId> <playerId> <slot>` frames put 1-based teamId first, NOT pickNo.
+      // Key strictly by playerId so every unique pick gets sequential pickNo 1, 2, 3...
+      const isPlainSelected = /^(?:SELECTED|AUTOPICK)\s+\d+\s+-?\d+/.test(line.trim());
+      const teamSlot =
+        isPlainSelected && parsed.pickNo !== undefined && parsed.pickNo >= 1
+          ? parsed.pickNo - 1
+          : (parsed.teamSlot ?? null);
+
+      const key = parsed.playerId;
       if (!wsPicksByKey.has(key)) {
         wsPicksByKey.set(key, {
-          pickNo: parsed.pickNo ?? null,
+          pickNo: null,
           round: null,
-          teamSlot: parsed.teamSlot ?? null,
+          teamSlot,
           playerName: '',
           espnPlayerId: parsed.playerId,
           isKeeper: false,

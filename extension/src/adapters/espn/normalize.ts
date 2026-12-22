@@ -849,9 +849,9 @@ export function parseEspnWsPickFrame(rawText: string): EspnWsPickFrame | null {
     const n = Number(tok);
     if (!Number.isFinite(n)) continue;
     const absDigits = tok.startsWith('-') ? tok.slice(1) : tok;
-    // Skip 10+ digit unix timestamps (seconds or ms)
-    if (absDigits.length >= 10) continue;
-    if ((n < 0 || absDigits.length >= 4) && result.playerId === undefined) {
+    // Skip 10+ digit unix timestamps (seconds or ms) and sentinel -1/0 slots
+    if (absDigits.length >= 10 || n === -1) continue;
+    if ((n <= -1000 || absDigits.length >= 4) && result.playerId === undefined) {
       result.playerId = tok;
     } else if (n >= 0) {
       smallNumbers.push(Math.floor(n));
