@@ -924,17 +924,33 @@ export function evaluateFallbackVbd(
     recommendations.push(buildPlaceholderCard(recommendations.length + 1, calibratedWaiverPpg));
   }
 
-  // Build nextTurnWatchlist (1-2 players outside top 3)
-  const watchlistCandidates = scored
-    .filter((c) => !top3Ids.has(c.player.id) && c.survivalMixed >= 0.6)
-    .sort((a, b) => b.boardDeltaSpots + b.vbd - (a.boardDeltaSpots + a.vbd));
+  // Build nextTurnWatchlist (1-2 players outside top 3) anchored to expectedLineupPts
+  // plus a bounded market-inefficiency bonus so low-EV late-round positions don't dominate early rounds.
+  const top3EvFloor =
+    recommendations.length > 0
+      ? recommendations[recommendations.length - 1].expectedLineupPts
+      : 0;
+  const scoreWatchlist = (c: (typeof scored)[number]): number =>
+    c.expectedLineupPts + clamp(c.boardDeltaSpots, -10, 25) * 0.04;
 
-  const fallbackWatchlistSource =
-    watchlistCandidates.length > 0
-      ? watchlistCandidates
-      : scored.filter((c) => !top3Ids.has(c.player.id));
+  const survivingOutsideTop3 = scored.filter(
+    (c) => !top3Ids.has(c.player.id) && c.survivalMixed >= 0.6
+  );
+  const competitiveWatchlist = survivingOutsideTop3.filter(
+    (c) => top3EvFloor - c.expectedLineupPts <= 1.75
+  );
+  const watchlistPool =
+    competitiveWatchlist.length > 0
+      ? competitiveWatchlist
+      : survivingOutsideTop3.length > 0
+        ? survivingOutsideTop3
+        : scored.filter((c) => !top3Ids.has(c.player.id));
 
-  const nextTurnWatchlist: WatchlistEntry[] = fallbackWatchlistSource.slice(0, 2).map((c) => ({
+  const watchlistCandidates = [...watchlistPool].sort(
+    (a, b) => scoreWatchlist(b) - scoreWatchlist(a) || b.expectedLineupPts - a.expectedLineupPts
+  );
+
+  const nextTurnWatchlist: WatchlistEntry[] = watchlistCandidates.slice(0, 2).map((c) => ({
     playerId: c.player.id,
     name: c.player.name,
     team: c.player.team,

@@ -575,11 +575,20 @@ pub fn prune_root_candidates(
         push_unique(&mut selected, pid);
     }
 
-    // 2. Round-robin top 3-4 per draftable position (prioritizing positions with positive marginal gain).
+    // 2. Round-robin top 3-4 per draftable position, skipping positions whose best available
+    // player has negligible marginal value compared to the board leader (unless late in draft).
     let mut pos_order: Vec<usize> = (0..NUM_POSITIONS)
         .filter(|&pos| !by_pos[pos].is_empty())
         .collect();
     pos_order.sort_unstable_by(|&a, &b| by_pos[b][0].1.total_cmp(&by_pos[a][0].1));
+
+    let best_overall_val = all_available.first().map(|x| x.1).unwrap_or(0.0).max(0.0);
+    let rounds_remaining = board.total_rounds.saturating_sub(board.turn_info.current_round as usize);
+    let min_pos_leader_val = if rounds_remaining <= 3 {
+        0.0
+    } else {
+        best_overall_val * 0.30
+    };
 
     for depth in 0..4 {
         for &pos in &pos_order {
@@ -587,7 +596,7 @@ pub fn prune_root_candidates(
                 break;
             }
             if let Some(&(pid, val)) = by_pos[pos].get(depth) {
-                if depth == 0 || val > 0.0 {
+                if val > 0.0 && (depth > 0 || val >= min_pos_leader_val) {
                     push_unique(&mut selected, pid);
                 }
             }
@@ -1443,8 +1452,13 @@ pub fn finalize_evaluation(
     }
 
     // Build next_turn_watchlist: 1-2 players outside top 3 with survival_mixed >= 0.60,
-    // ranked by highest board_delta_spots (tie-break descending expected_lineup_pts).
-    let mut watchlist_candidates: Vec<(WatchlistEntry, f32)> = Vec::new();
+    // anchored to actual lineup value J(R) plus a bounded market-inefficiency bonus
+    // so deep late-round positions with huge raw rank deltas never hijack early-round watchlists.
+    let top3_ev_floor = recommendations
+        .last()
+        .map(|c| c.expected_lineup_pts)
+        .unwrap_or(0.0);
+    let mut watchlist_candidates: Vec<(WatchlistEntry, f32, f32)> = Vec::new();
     for s in ranked.iter().skip(3) {
         if s.survival_mixed < 0.60 {
             continue;
@@ -1460,6 +1474,9 @@ pub fn finalize_evaluation(
             let truth_r = compiled.truth_ranks.get(idx).copied().unwrap_or(1) as i32;
             let board_delta_spots = host_r - truth_r;
             let surv_pct = (sanitize_finite(s.survival_mixed).clamp(0.0, 1.0) * 100.0).round() as i32;
+            let ev = sanitize_finite(s.expected_lineup_pts);
+            let value_bonus = (board_delta_spots.clamp(-10, 25) as f32) * 0.04;
+            let watchlist_score = ev + value_bonus;
             watchlist_candidates.push((
                 WatchlistEntry {
                     player_id: s.player_id,
@@ -1470,20 +1487,31 @@ pub fn finalize_evaluation(
                     survival_mixed_pct: surv_pct,
                     board_delta_spots,
                 },
-                sanitize_finite(s.expected_lineup_pts),
+                ev,
+                watchlist_score,
             ));
         }
     }
-    watchlist_candidates.sort_by(|a, b| {
-        b.0.board_delta_spots
-            .cmp(&a.0.board_delta_spots)
+    // Prefer candidates within a realistic EV window of #3 (1.75 weekly pts); fall back to all if empty.
+    let competitive: Vec<(WatchlistEntry, f32, f32)> = watchlist_candidates
+        .iter()
+        .filter(|(_, ev, _)| (top3_ev_floor - *ev) <= 1.75)
+        .cloned()
+        .collect();
+    let mut active_watchlist = if !competitive.is_empty() {
+        competitive
+    } else {
+        watchlist_candidates
+    };
+    active_watchlist.sort_by(|a, b| {
+        b.2.total_cmp(&a.2)
             .then_with(|| b.1.total_cmp(&a.1))
             .then_with(|| a.0.player_id.cmp(&b.0.player_id))
     });
-    let next_turn_watchlist: Vec<WatchlistEntry> = watchlist_candidates
+    let next_turn_watchlist: Vec<WatchlistEntry> = active_watchlist
         .into_iter()
         .take(2)
-        .map(|(entry, _)| entry)
+        .map(|(entry, _, _)| entry)
         .collect();
 
     let mut clean_waiver = [0.0f32; NUM_POSITIONS];
