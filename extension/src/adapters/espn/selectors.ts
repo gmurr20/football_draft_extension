@@ -29,6 +29,7 @@ export const ESPN_SELECTORS = {
     '[data-testid="queue-player-name"], [class*="player-column__athlete"] a, [class*="player-column__athlete"] span, [class*="playerinfo__playername"], .AnchorLink',
   queuePlayerPosTeam:
     '[data-testid="queue-player-meta"], [class*="player-column__position"], [class*="playerinfo__playerteam"], [class*="playerinfo__playerpos"]',
+  pickFallbackRow: 'li, [role="listitem"], [role="row"], div',
 } as const;
 
 export const ESPN_DOM_ATTRS = {

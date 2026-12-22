@@ -128,6 +128,40 @@ export function scrapeEspnDomSnapshot(root: ParentNode): {
     });
   }
 
+  // Fallback universal scanner for ESPN's virtualized/hashed React pick feed
+  // (matches elements displaying `1.01`, `2.12`, etc. alongside a player name when CSS classes shift).
+  if (rawPicks.length === 0) {
+    const seenPickNos = new Set<string>();
+    const candidates = queryEspnAll(root, 'pickFallbackRow');
+    for (const el of candidates) {
+      if (el.children.length > 8) continue;
+      const txt = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (txt.length < 6 || txt.length > 140) continue;
+      // Match ESPN formats like "1.01 Ja'Marr Chase, Cin WR" or "R1 P1 · Bijan Robinson ATL RB"
+      const m = txt.match(/^(?:R(?:d\.?)?\s*(\d+)\s*[,·\s]\s*P(?:k\.?)?\s*(\d+)|(\d+)\.(\d{1,2}))\s*[-·:•]?\s*([A-Za-z][A-Za-z'.\- ]{2,30}?)(?:\s*[,(•·-]\s*([A-Za-z]{2,4})?\s*(QB|RB|WR|TE|K|PK|D\/ST|DST))?(?:\s|$)/i);
+      if (!m) continue;
+      const rd = Number(m[1] ?? m[3]);
+      const pkInRd = Number(m[2] ?? m[4]);
+      if (!Number.isFinite(rd) || !Number.isFinite(pkInRd) || rd < 1 || rd > 25 || pkInRd < 1 || pkInRd > 20) {
+        continue;
+      }
+      const key = `${rd}.${pkInRd}`;
+      if (seenPickNos.has(key)) continue;
+      const pName = (m[5] ?? '').trim();
+      if (pName.split(' ').length < 2 && !pName.includes('D/ST')) continue;
+      seenPickNos.add(key);
+      rawPicks.push({
+        pickNo: null,
+        round: rd,
+        teamSlot: null,
+        playerName: pName,
+        posTeamText: [m[6], m[7]].filter(Boolean).join(' ') || undefined,
+        espnPlayerId: readEspnAttr(el, 'playerId'),
+        isKeeper: /\bkeeper\b/i.test(txt),
+      });
+    }
+  }
+
   const queueContainer = queryEspnFirst(root, 'playerQueueContainer') ?? root;
   const queueRows = queryEspnAll(queueContainer, 'playerQueueRow');
   const rawQueue: RawEspnQueueRow[] = [];
@@ -340,6 +374,20 @@ export function startEspnIsolatedObserver(): () => void {
 
   window.addEventListener('message', handleWindowMessage);
 
+  // Respond immediately when the Side Panel opens and requests the current ESPN room state
+  const handleRuntimeRequest = (msg: unknown) => {
+    if (msg && typeof msg === 'object' && (msg as { type?: string }).type === 'REQUEST_ESPN_SNAPSHOT') {
+      lastFingerprint = '';
+      emitSnapshot();
+      if (context.leagueId && context.seasonId) {
+        void fetchAndEmitLeagueSettings(context.leagueId, context.seasonId);
+      }
+    }
+  };
+  if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+    chrome.runtime.onMessage.addListener(handleRuntimeRequest);
+  }
+
   // Perform initial DOM snapshot & optional same-origin `mSettings` + `mDraftDetail` polling
   emitSnapshot();
   if (context.leagueId && context.seasonId) {
@@ -353,6 +401,9 @@ export function startEspnIsolatedObserver(): () => void {
   return () => {
     observer.disconnect();
     window.removeEventListener('message', handleWindowMessage);
+    if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+      chrome.runtime.onMessage.removeListener(handleRuntimeRequest);
+    }
     if (debounceTimer !== null) {
       clearTimeout(debounceTimer);
       debounceTimer = null;

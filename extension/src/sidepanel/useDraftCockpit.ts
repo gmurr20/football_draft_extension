@@ -729,14 +729,26 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
         }
       }
 
-      // 2d. Auto-connect if the active Chrome tab is a live Sleeper draft or mock draft
+      // 2d. Auto-connect to active Sleeper or ESPN draft tab immediately on Side Panel open
       if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
         try {
           const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-          const activeUrl = tabs[0]?.url ?? '';
+          const activeTab = tabs[0];
+          const activeUrl = activeTab?.url ?? '';
           const detectedSleeperId = activeUrl ? parseSleeperDraftId(activeUrl) : null;
           if (detectedSleeperId && sleeperDraftId.value !== detectedSleeperId) {
             void connectSleeper(detectedSleeperId).catch(() => {});
+          } else if (activeUrl.includes('fantasy.espn.com') && typeof activeTab?.id === 'number') {
+            try {
+              const urlObj = new URL(activeUrl);
+              const teamIdParam = Number(urlObj.searchParams.get('teamId'));
+              if (Number.isFinite(teamIdParam) && teamIdParam >= 1 && teamIdParam <= league.value.num_teams) {
+                draftState.value = reduceSetUserSlot(draftState.value, teamIdParam - 1, league.value.num_teams);
+              }
+            } catch {
+              // ignore URL parse error
+            }
+            void chrome.tabs.sendMessage(activeTab.id, { type: 'REQUEST_ESPN_SNAPSHOT' }).catch(() => {});
           }
         } catch {
           // Non-fatal if tab URL is restricted
