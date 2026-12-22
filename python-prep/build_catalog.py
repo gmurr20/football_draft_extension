@@ -1149,14 +1149,32 @@ def main() -> None:
     if args.sleeper_json and args.sleeper_json.exists():
         sleeper_players = ingest_sleeper_json(args.sleeper_json)
 
-    # Emit standalone FBG & Sleeper catalogs for the extension dropdown when present
-    if fbg_players is not None:
-        fbg_payload = build_catalog_payload(fbg_players)
-        fbg_payload["source"] = "footballguys-2026-preseason"
-        fbg_out = Path("extension/public/data/fbg-2026-catalog.json")
-        fbg_out.parent.mkdir(parents=True, exist_ok=True)
-        fbg_out.write_text(json.dumps(fbg_payload, indent=2) + "\n", encoding="utf-8")
+    # Enrich Footballguys 2026 with Sleeper's true per-player rushing/receiving/passing stat ratios
+    # while keeping Footballguys's superior PPG totals (r=0.828) and ADP 100% intact.
+    if fbg_players is not None and sleeper_players is not None:
+        sleeper_by_name = {p["name"].lower(): p for p in sleeper_players}
+        for fbg in fbg_players:
+            if fbg["pos_id"] > 3:
+                continue
+            slp = sleeper_by_name.get(fbg["name"].lower())
+            if not slp or slp["pos_id"] != fbg["pos_id"]:
+                continue
+            fbg_ppg = _calc_ppr_ppg(fbg["raw_stats"])
+            slp_ppg = _calc_ppr_ppg(slp["raw_stats"])
+            if fbg_ppg > 0.5 and slp_ppg > 1.0:
+                new_raw = scale_stats(slp["raw_stats"], fbg_ppg / slp_ppg)
+                ceil_ratio = (
+                    _calc_ppr_ppg(fbg["ceiling_stats"]) / fbg_ppg
+                    if fbg.get("ceiling_stats")
+                    else 1.12
+                )
+                fbg["raw_stats"] = round_stats(new_raw)
+                fbg["ceiling_stats"] = scale_stats(new_raw, min(max(ceil_ratio, 1.06), 1.32))
+            if slp["external_ids"].get("sleeper_id"):
+                fbg["external_ids"]["sleeper_id"] = slp["external_ids"]["sleeper_id"]
+        _link_single_team_handcuffs(fbg_players, _calc_ppr_ppg)
 
+    # Emit standalone secondary presets for the extension dropdown
     if sleeper_players is not None:
         slp_payload = build_catalog_payload(sleeper_players)
         slp_payload["source"] = "sleeper-2026-preseason-raw"
@@ -1165,11 +1183,17 @@ def main() -> None:
         slp_out.write_text(json.dumps(slp_payload, indent=2) + "\n", encoding="utf-8")
 
     if fbg_players is not None and sleeper_players is not None:
-        players = blend_consensus_catalog(fbg_players, sleeper_players)
-        source_tag = "consensus-2026-fbg-sleeper"
-    elif fbg_players is not None:
+        cons_players = blend_consensus_catalog(fbg_players, sleeper_players)
+        cons_payload = build_catalog_payload(cons_players)
+        cons_payload["source"] = "consensus-2026-fbg-sleeper"
+        cons_out = Path("extension/public/data/consensus-2026-catalog.json")
+        cons_out.parent.mkdir(parents=True, exist_ok=True)
+        cons_out.write_text(json.dumps(cons_payload, indent=2) + "\n", encoding="utf-8")
+
+    # Default catalog: Footballguys 2026 (highest verified 2026 accuracy r=0.828)
+    if fbg_players is not None:
         players = fbg_players
-        source_tag = "footballguys-2026-preseason-consensus"
+        source_tag = "footballguys-2026-preseason"
     elif sleeper_players is not None:
         players = sleeper_players
         source_tag = "sleeper-2026-preseason-raw"

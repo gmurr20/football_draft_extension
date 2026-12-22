@@ -358,8 +358,8 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
 
   const BUNDLED_CATALOG_IDS = new Set([
     DEFAULT_CATALOG_ID,
+    'bundled-consensus-2026',
     'bundled-sleeper-2026',
-    'bundled-fbg-2026',
   ]);
 
   function buildCustomCatalogMap(): StoredCatalogMap {
@@ -725,7 +725,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
       const bundledEntries: CatalogEntry[] = [
         {
           id: DEFAULT_CATALOG_ID,
-          label: `Consensus ${bundledCatalog.season} (FBG + Sleeper)`,
+          label: `Footballguys ${bundledCatalog.season}`,
           source: bundledCatalog.source,
           generatedAt: bundledCatalog.generated_at,
           catalog: bundledCatalog,
@@ -733,8 +733,8 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
       ];
 
       const extraBundled: Array<{ id: string; label: string; file: string }> = [
+        { id: 'bundled-consensus-2026', label: 'Consensus 2026 (FBG + Sleeper)', file: 'data/consensus-2026-catalog.json' },
         { id: 'bundled-sleeper-2026', label: 'Sleeper 2026 (Raw Stats)', file: 'data/sleeper-2026-catalog.json' },
-        { id: 'bundled-fbg-2026', label: 'Footballguys 2026', file: 'data/fbg-2026-catalog.json' },
       ];
       await Promise.all(
         extraBundled.map(async (item) => {
