@@ -586,20 +586,36 @@ pub fn calibrate_waiver_ppg(
             let sum: f32 = free_agents[..k].iter().sum();
             let fa_mean = sum / (k as f32);
 
-            // Format-agnostic streaming pool-depth lift: when a position has a deep unrostered pool
-            // of viable starters (e.g. abundant 1-slot streaming positions), weekly matchup streaming
-            // outperforms a static FA#1-3 average. When scarce, viable_count is small so lift -> 0.
+            // Format-agnostic streaming pool-depth lift: when a position has BOTH a deep
+            // unrostered pool of viable starters (`pool_ratio`) AND a flat positional curve
+            // (`flatness = fa_mean / top_pos`), weekly matchup streaming outperforms a static
+            // FA#1-3 average. When scarce or steep-cliff, lift -> 0.
             let fa_top = free_agents[0];
             let viable_count = free_agents
                 .iter()
                 .filter(|&&v| v >= fa_top * 0.78)
                 .count() as f32;
-            let pool_ratio = (viable_count / (num_teams as f32)).min(2.0);
+            let pool_ratio = (viable_count / (num_teams as f32)).min(3.0);
             let stream_lift = if pool_ratio >= 0.75 {
                 let top_pos = all_pos_scores.first().copied().unwrap_or(fa_top);
                 let gap = (top_pos - fa_mean).max(0.0);
-                // Bounded streaming lift (at most 30% of the gap to #1, never exceeding #1 * 0.96)
-                (gap * 0.14 * (pool_ratio - 0.5).min(1.5)).min((top_pos * 0.96 - fa_mean).max(0.0))
+                let flatness = if top_pos > 0.0 {
+                    (fa_mean / top_pos).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                // Smooth lift that stays modest on moderate curves and scales up on genuinely
+                // flat, deep streaming pools (e.g. shallow-league single-slot streaming positions).
+                let base_frac = 0.14 * (pool_ratio - 0.5).min(1.5);
+                let flat_bonus = if flatness >= 0.72 && pool_ratio >= 1.0 {
+                    let f_scale = ((flatness - 0.72) / 0.18).clamp(0.0, 1.0);
+                    let p_scale = ((pool_ratio - 1.0) / 1.5).clamp(0.0, 1.0);
+                    0.55 * f_scale * p_scale
+                } else {
+                    0.0
+                };
+                let frac = (base_frac + flat_bonus).min(0.75);
+                (gap * frac).min((top_pos * 0.96 - fa_mean).max(0.0))
             } else {
                 0.0
             };

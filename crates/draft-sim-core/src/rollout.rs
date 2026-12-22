@@ -397,17 +397,38 @@ fn score_truth_marginal_value(
     };
 
     // Bye/injury bench coverage value scales naturally with how many starters this position
-    // fills (zero hardcoded positional rules) and diminishes with existing bench depth.
-    // Only credited when not already filling an empty starter slot.
+    // fills (zero hardcoded positional rules) and decays geometrically with existing bench depth
+    // because the marginal probability that the k-th backup starts a week decays geometrically.
+    // Zero bench depth credit when starters_at_pos == 0 or for a single-starter non-flex slot
+    // that already has a backup.
+    let strict_slots = match pos_u8 {
+        POS_QB => slots.qb,
+        POS_RB => slots.rb,
+        POS_WR => slots.wr,
+        POS_TE => slots.te,
+        POS_K => slots.k,
+        POS_DST => slots.dst,
+        _ => 0,
+    };
+    let flex_elig_slots = match pos_u8 {
+        POS_RB | POS_WR | POS_TE => slots.flex + slots.superflex,
+        POS_QB => slots.superflex,
+        _ => 0,
+    };
+    let max_starters = (strict_slots as usize) + (flex_elig_slots as usize);
+    let starters_now = thresholds.starters_at_pos[pos];
+    let bench_now = thresholds.bench_at_pos[pos];
+
     let waiver = waiver_ppg[pos];
     let above_waiver = (ppg - waiver).max(0.0);
-    let exposure = (thresholds.starters_at_pos[pos] as f32).max(1.0);
-    let depth_discount = 1.0 / (1.0 + thresholds.bench_at_pos[pos] as f32);
-    let bench_depth_val = if starter_gain <= 0.0 {
-        0.08 * exposure * depth_discount * above_waiver
-    } else {
-        0.0
-    };
+    let bench_depth_val =
+        if starter_gain <= 0.0 && starters_now > 0 && !(max_starters <= 1 && bench_now >= 1) {
+            let exposure = starters_now as f32;
+            let depth_discount = 0.35_f32.powi(bench_now as i32);
+            0.08 * exposure * depth_discount * above_waiver
+        } else {
+            0.0
+        };
 
     // Coupled handcuff value when starter is injured (aligned with weekly EV weight).
     let sid = compiled.starter_id[p];
@@ -419,7 +440,8 @@ fn score_truth_marginal_value(
         0.0
     };
 
-    // Breakout ceiling upside residual (smooth across starter/bench boundary).
+    // Breakout ceiling upside residual (smooth across starter/bench boundary, with
+    // concave per-position diminishing returns matching `lineup::evaluate_roster_season`).
     let upside_thresh = if starter_gain > 0.0 {
         ppg
     } else if thresh.is_finite() {
@@ -427,13 +449,53 @@ fn score_truth_marginal_value(
     } else {
         waiver
     };
-    let upside_scale = if starter_gain > 0.0 { 0.35 } else { 1.0 };
+    let upside_scale = if starter_gain > 0.0 {
+        0.35
+    } else {
+        1.0 / (1.0 + bench_now as f32)
+    };
     let upside_val = lambda_bpa.max(0.0)
         * upside_scale
         * compiled.breakout_prob[p].clamp(0.0, 1.0)
         * (compiled.ceiling_ppg[p] - upside_thresh).max(0.0);
 
     starter_gain + bench_depth_val + cuff_val + upside_val
+}
+
+/// Count unfilled strict starter slots per position on `user_roster` from `LeagueFormat.roster_slots`.
+/// Returns `(unfilled_per_pos, total_unfilled)`.
+#[inline]
+fn unfilled_strict_slots(
+    user_roster: &[u16],
+    compiled: &CompiledCatalog,
+    slots: &RosterSlots,
+) -> ([u8; NUM_POSITIONS], usize) {
+    let strict_counts: [u8; NUM_POSITIONS] = [
+        slots.qb,
+        slots.rb,
+        slots.wr,
+        slots.te,
+        slots.k,
+        slots.dst,
+    ];
+    let mut rostered = [0u8; NUM_POSITIONS];
+    for &pid in user_roster {
+        let idx = pid as usize;
+        if idx < compiled.num_players {
+            let pos = compiled.pos_id[idx] as usize;
+            if pos < NUM_POSITIONS {
+                rostered[pos] = rostered[pos].saturating_add(1);
+            }
+        }
+    }
+    let mut unfilled = [0u8; NUM_POSITIONS];
+    let mut total = 0usize;
+    for pos in 0..NUM_POSITIONS {
+        let rem = strict_counts[pos].saturating_sub(rostered[pos]);
+        unfilled[pos] = rem;
+        total += rem as usize;
+    }
+    (unfilled, total)
 }
 
 /// Select the available player maximizing fast Truth marginal value for a future user turn.
@@ -455,27 +517,10 @@ pub fn pick_user_truth_player(
     // expected still-available player at `pos` on a later turn. This prevents myopic mid-round
     // reaches for flat-curve positions (e.g. K/DST in shallow/standard rooms) while keeping
     // steep-cliff positions (elite RB/WR/TE/Superflex QB) urgent.
-    let total_rounds = (slots.qb
-        + slots.rb
-        + slots.wr
-        + slots.te
-        + slots.flex
-        + slots.superflex
-        + slots.k
-        + slots.dst
-        + slots.bench) as usize;
-    let strict_counts: [u8; NUM_POSITIONS] = [
-        slots.qb,
-        slots.rb,
-        slots.wr,
-        slots.te,
-        slots.k,
-        slots.dst,
-    ];
-    let unfilled_strict_total: usize = (0..NUM_POSITIONS)
-        .map(|pos| (strict_counts[pos] as usize).saturating_sub(thresholds.starters_at_pos[pos] as usize))
-        .sum();
+    let total_rounds = slots.total_rounds();
+    let (unfilled_strict, unfilled_strict_total) = unfilled_strict_slots(user_roster, compiled, slots);
     let rounds_left_after_pick = total_rounds.saturating_sub(user_roster.len() + 1);
+    let must_fill_strict = unfilled_strict_total > 0 && rounds_left_after_pick < unfilled_strict_total;
 
     if rounds_left_after_pick > unfilled_strict_total {
         // Collect top-6 available PPGs per position (stack-allocated, zero heap allocs).
@@ -510,8 +555,7 @@ pub fn pick_user_truth_player(
         }
 
         for pos in 0..NUM_POSITIONS {
-            let strict = strict_counts[pos];
-            if strict > 0 && thresholds.starters_at_pos[pos] < strict && top_len[pos] >= 2 {
+            if unfilled_strict[pos] > 0 && top_len[pos] >= 2 {
                 // Expected next-turn available player at this position (deeper lookahead when more rounds remain)
                 let lookahead_idx = if rounds_left_after_pick >= unfilled_strict_total + 4 {
                     (top_len[pos] - 1).min(4)
@@ -526,25 +570,43 @@ pub fn pick_user_truth_player(
         }
     }
 
-    let mut best_pid: Option<u16> = None;
-    let mut best_val = f32::NEG_INFINITY;
+    let select_best = |restrict_strict: bool| -> Option<u16> {
+        let mut best_pid: Option<u16> = None;
+        let mut best_val = f32::NEG_INFINITY;
 
-    for p in available.iter_available(compiled.num_players) {
-        let pid = p as u16;
-        if exclude_player == Some(pid) {
-            continue;
+        for p in available.iter_available(compiled.num_players) {
+            let pid = p as u16;
+            if exclude_player == Some(pid) {
+                continue;
+            }
+            if restrict_strict {
+                let pos = compiled.pos_id[p] as usize;
+                if pos >= NUM_POSITIONS || unfilled_strict[pos] == 0 {
+                    continue;
+                }
+            }
+            let val =
+                score_truth_marginal_value(p, &thresholds, compiled, slots, waiver_ppg, lambda_bpa);
+            if val > best_val
+                || ((val - best_val).abs() <= 1e-7
+                    && best_pid
+                        .map(|b| compiled.truth_ranks[p] < compiled.truth_ranks[b as usize])
+                        .unwrap_or(true))
+            {
+                best_val = val;
+                best_pid = Some(pid);
+            }
         }
-        let val = score_truth_marginal_value(p, &thresholds, compiled, slots, waiver_ppg, lambda_bpa);
-        if val > best_val
-            || ((val - best_val).abs() <= 1e-7
-                && best_pid.map(|b| compiled.truth_ranks[p] < compiled.truth_ranks[b as usize]).unwrap_or(true))
-        {
-            best_val = val;
-            best_pid = Some(pid);
+
+        best_pid
+    };
+
+    if must_fill_strict {
+        if let Some(pid) = select_best(true) {
+            return Some(pid);
         }
     }
-
-    best_pid
+    select_best(false)
 }
 
 /// Determine the primary roster slot a root candidate would fill on the user's current roster.
@@ -565,10 +627,13 @@ fn determine_target_slot(
         return "BENCH".to_string();
     }
 
+    let (unfilled_strict, _) = unfilled_strict_slots(user_roster, compiled, slots);
     let thresholds = compute_lineup_thresholds(user_roster, compiled, slots, waiver_ppg);
     let ppg = compiled.base_ppg[idx].max(0.0);
 
-    if thresholds.strict_min[pos].is_finite() && ppg > thresholds.strict_min[pos] {
+    if unfilled_strict[pos] > 0
+        || (thresholds.strict_min[pos].is_finite() && ppg > thresholds.strict_min[pos])
+    {
         return pos_label(pos_u8).to_string();
     }
     if slots.flex > 0
@@ -611,14 +676,30 @@ pub fn prune_root_candidates(
     );
     let thresholds = compute_lineup_thresholds(user_roster, compiled, &league.roster_slots, waiver_ppg);
 
+    let (unfilled_strict, unfilled_strict_total) =
+        unfilled_strict_slots(user_roster, compiled, &league.roster_slots);
+    let rounds_remaining = board.total_rounds.saturating_sub(user_roster.len());
+    let must_fill_strict = unfilled_strict_total > 0 && rounds_remaining <= unfilled_strict_total;
+
     let target_limit = limit.max(3);
     let mut by_pos: [Vec<(u16, f32)>; NUM_POSITIONS] = Default::default();
     let mut all_available: Vec<(u16, f32, f32)> = Vec::new();
+
+    // When remaining picks <= unfilled strict starter slots, restrict root candidates strictly
+    // to unfilled strict positions (falling back to all available only if none exist).
+    let has_strict_available = must_fill_strict
+        && board.drafted_mask.iter_available(compiled.num_players).any(|p| {
+            let pos = compiled.pos_id[p] as usize;
+            pos < NUM_POSITIONS && unfilled_strict[pos] > 0
+        });
 
     for p in board.drafted_mask.iter_available(compiled.num_players) {
         let pos_u8 = compiled.pos_id[p];
         let pos = pos_u8 as usize;
         if pos >= NUM_POSITIONS {
+            continue;
+        }
+        if has_strict_available && unfilled_strict[pos] == 0 {
             continue;
         }
         let val = score_truth_marginal_value(
@@ -679,8 +760,7 @@ pub fn prune_root_candidates(
     // 3. Round-robin top 3-4 per qualifying draftable position, filtering positions BEFORE the
     // depth loop so a low-value position never leaks depth 1..3 players while skipping its leader.
     let best_overall_val = all_available.first().map(|x| x.1).unwrap_or(0.0).max(0.0);
-    let rounds_remaining = board.total_rounds.saturating_sub(board.turn_info.current_round as usize);
-    let min_pos_leader_val = if rounds_remaining <= 3 {
+    let min_pos_leader_val = if has_strict_available || rounds_remaining <= 3 {
         0.0
     } else {
         best_overall_val * 0.30
@@ -690,7 +770,7 @@ pub fn prune_root_candidates(
         .filter(|&pos| {
             by_pos[pos]
                 .first()
-                .map(|&(_, v)| v > 0.0 && v >= min_pos_leader_val)
+                .map(|&(_, v)| (has_strict_available || v > 0.0) && v >= min_pos_leader_val)
                 .unwrap_or(false)
         })
         .collect();
@@ -702,7 +782,7 @@ pub fn prune_root_candidates(
                 break;
             }
             if let Some(&(pid, val)) = by_pos[pos].get(depth) {
-                if val > 0.0 {
+                if has_strict_available || val > 0.0 {
                     push_unique(&mut selected, pid);
                 }
             }
@@ -1395,11 +1475,33 @@ pub fn finalize_evaluation(
         )
     });
 
+    let (unfilled_strict, unfilled_strict_total) =
+        unfilled_strict_slots(&board.team_rosters[user_slot], compiled, &league.roster_slots);
+    let rounds_remaining = board
+        .total_rounds
+        .saturating_sub(board.team_rosters[user_slot].len());
+    let must_fill_strict = unfilled_strict_total > 0 && rounds_remaining <= unfilled_strict_total;
+
     // Deduplicate by player_id and sort descending by expected_lineup_pts.
     let mut ranked: Vec<CandidateRolloutSummary> = Vec::with_capacity(summaries.len().max(3));
     for s in summaries {
         if !ranked.iter().any(|existing| existing.player_id == s.player_id) {
             ranked.push(s.clone());
+        }
+    }
+    if must_fill_strict {
+        let strict_only: Vec<CandidateRolloutSummary> = ranked
+            .iter()
+            .filter(|s| {
+                let idx = s.player_id as usize;
+                idx < compiled.num_players
+                    && (compiled.pos_id[idx] as usize) < NUM_POSITIONS
+                    && unfilled_strict[compiled.pos_id[idx] as usize] > 0
+            })
+            .cloned()
+            .collect();
+        if !strict_only.is_empty() {
+            ranked = strict_only;
         }
     }
     ranked.sort_by(|a, b| {
@@ -1410,6 +1512,26 @@ pub fn finalize_evaluation(
 
     // Ensure at least 3 candidates exist (pad from remaining available pool or waiver placeholders).
     if ranked.len() < 3 {
+        if must_fill_strict {
+            for p in board.drafted_mask.iter_available(compiled.num_players) {
+                if ranked.len() >= 3 {
+                    break;
+                }
+                let pos = compiled.pos_id[p] as usize;
+                if pos >= NUM_POSITIONS || unfilled_strict[pos] == 0 {
+                    continue;
+                }
+                let pid = p as u16;
+                if !ranked.iter().any(|s| s.player_id == pid) {
+                    let mut pad = build_placeholder_summary(pid, pos_label(compiled.pos_id[p]));
+                    pad.expected_lineup_pts = sanitize_finite(compiled.base_ppg[p]);
+                    pad.starting_lineup_pts = pad.expected_lineup_pts;
+                    pad.p10_pts = pad.expected_lineup_pts;
+                    pad.p90_pts = pad.expected_lineup_pts;
+                    ranked.push(pad);
+                }
+            }
+        }
         for p in board.drafted_mask.iter_available(compiled.num_players) {
             if ranked.len() >= 3 {
                 break;
@@ -1998,5 +2120,182 @@ mod tests {
             2,
         );
         assert_output_all_finite(&empty_out);
+    }
+
+    /// Helper to simulate a full draft using `evaluate_draft_state` for the user's picks
+    /// and `opponent::pick_opponent_player` for all opponent picks.
+    fn simulate_full_draft_and_verify(
+        catalog: &Catalog,
+        league: &LeagueFormat,
+        user_slot: u8,
+        seed: u64,
+        label: &str,
+    ) {
+        let compiled = CompiledCatalog::compile(catalog, league);
+        let num_teams = league.num_teams as usize;
+        let total_rounds = league.roster_slots.total_rounds();
+        let total_picks = num_teams * total_rounds;
+        let is_snake = snake::is_snake_draft(&league.draft_type);
+
+        let prelocked = snake::prelock_keepers(league, compiled.num_players);
+        let mut mask = prelocked.drafted_mask;
+        let mut team_pos_counts = vec![[0u8; NUM_POSITIONS]; num_teams];
+        for (slot, roster) in prelocked.team_rosters.iter().enumerate() {
+            for &pid in roster {
+                let pos = compiled.pos_id[pid as usize] as usize;
+                if pos < NUM_POSITIONS {
+                    team_pos_counts[slot][pos] += 1;
+                }
+            }
+        }
+        let host_ranks = compiled.host_ranks(&[]);
+        let sim_config = default_test_sim_config(20, vec![0.50; num_teams]);
+
+        let mut picks: Vec<DraftPickRecord> = Vec::with_capacity(total_picks);
+        let mut user_picks_by_round: Vec<(u8, u8, String)> = Vec::new();
+        for &pid in &prelocked.team_rosters[user_slot as usize] {
+            let p = &catalog.players[pid as usize];
+            user_picks_by_round.push((0, p.pos_id, p.name.clone()));
+        }
+
+        for pick_idx in 0..total_picks {
+            if prelocked.keeper_pick_map[pick_idx].is_some() {
+                continue;
+            }
+            let (round_0, slot) =
+                snake::slot_for_pick(pick_idx, num_teams, is_snake, league.third_round_reversal);
+            let round_1 = (round_0 + 1) as u8;
+
+            let chosen = if slot == user_slot as usize {
+                let draft_state = DraftState {
+                    draft_id: format!("full-sim-{label}"),
+                    user_slot,
+                    picks: picks.clone(),
+                    host_board_order: vec![],
+                };
+                let out = evaluate_draft_state(
+                    catalog,
+                    league,
+                    &draft_state,
+                    &sim_config,
+                    seed.wrapping_add(pick_idx as u64),
+                    (pick_idx + 1) as u64,
+                );
+                assert_output_all_finite(&out);
+                assert!(out.on_the_clock, "{label} R{round_1}: expected user on the clock");
+                let top_pid = out.recommendations[0].player_id;
+                let p = &catalog.players[top_pid as usize];
+                user_picks_by_round.push((round_1, p.pos_id, p.name.clone()));
+                top_pid
+            } else {
+                let mut rng = Rng::from_crn_key(seed, 0, STREAM_OPP_MIXED, pick_idx as u64);
+                opponent::pick_opponent_player(
+                    &mask,
+                    &compiled,
+                    &host_ranks,
+                    0.50,
+                    &team_pos_counts[slot],
+                    &league.roster_slots,
+                    round_0,
+                    total_rounds,
+                    &mut rng,
+                )
+                .expect("opponent should always find an available player")
+            };
+
+            let pid_usize = chosen as usize;
+            assert!(
+                !mask.contains(pid_usize),
+                "{label} R{round_1}: duplicate player {chosen} drafted"
+            );
+            mask.insert(pid_usize);
+            let pos = compiled.pos_id[pid_usize] as usize;
+            if pos < NUM_POSITIONS {
+                team_pos_counts[slot][pos] += 1;
+            }
+            picks.push(DraftPickRecord {
+                pick_no: (pick_idx + 1) as u16,
+                round: round_1,
+                team_slot: slot as u8,
+                player_id: Some(chosen),
+                is_keeper: false,
+            });
+        }
+
+        let user_counts = team_pos_counts[user_slot as usize];
+        let slots = &league.roster_slots;
+        let strict_req: [u8; NUM_POSITIONS] =
+            [slots.qb, slots.rb, slots.wr, slots.te, slots.k, slots.dst];
+
+        // 1. 100% of strict starting slots must be filled by Round 16.
+        for pos in 0..NUM_POSITIONS {
+            assert!(
+                user_counts[pos] >= strict_req[pos],
+                "{label}: strict slot {} unfilled (got {}, need {}); picks: {:?}",
+                pos_label(pos as u8),
+                user_counts[pos],
+                strict_req[pos],
+                user_picks_by_round
+            );
+        }
+
+        // 2. K and DST must NOT be drafted before Round 11.
+        for &(round, pos_id, ref name) in &user_picks_by_round {
+            if round > 0 && (pos_id == POS_K || pos_id == POS_DST) {
+                assert!(
+                    round >= 11,
+                    "{label}: drafted {} ({}) too early in Round {}; picks: {:?}",
+                    pos_label(pos_id),
+                    name,
+                    round,
+                    user_picks_by_round
+                );
+            }
+        }
+
+        // 3. Every multi-starter position (strict_req >= 2) must have >= 1 bench player
+        //    (e.g. >= 3 RBs AND >= 3 WRs on a 2RB/2WR/1FLEX roster).
+        for pos in 0..NUM_POSITIONS {
+            if strict_req[pos] >= 2 {
+                assert!(
+                    user_counts[pos] >= strict_req[pos] + 1,
+                    "{label}: multi-starter position {} has 0 bench cover (got {}, strict {}); picks: {:?}",
+                    pos_label(pos as u8),
+                    user_counts[pos],
+                    strict_req[pos],
+                    user_picks_by_round
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn full_16_round_draft_completes_all_strict_slots_and_balanced_bench() {
+        let (catalog, league_12tm, _) = load_fixtures();
+
+        // 1. 12-team PPR (with 1 keeper) from default user slot
+        simulate_full_draft_and_verify(
+            &catalog,
+            &league_12tm,
+            league_12tm.default_user_slot,
+            0x2026_1212,
+            "12tm-ppr-1k",
+        );
+
+        // 2. 8-team PPR (no keepers, standard 16-round roster)
+        let mut league_8tm = league_12tm.clone();
+        league_8tm.league_id = "test-8tm-ppr".to_string();
+        league_8tm.name = "Test 8-Team PPR".to_string();
+        league_8tm.num_teams = 8;
+        league_8tm.default_user_slot = 3;
+        league_8tm.keepers.clear();
+
+        simulate_full_draft_and_verify(
+            &catalog,
+            &league_8tm,
+            league_8tm.default_user_slot,
+            0x2026_0808,
+            "8tm-ppr",
+        );
     }
 }
