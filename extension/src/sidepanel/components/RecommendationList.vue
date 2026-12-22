@@ -1,18 +1,57 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { RecommendationCard as RecommendationCardDto } from '../../shared/generated';
+import type {
+  PlayerRecord,
+  RecommendationCard as RecommendationCardDto,
+} from '../../shared/generated';
 import RecommendationCard from './RecommendationCard.vue';
 
 const props = withDefaults(
   defineProps<{
     recommendations?: RecommendationCardDto[];
     isEvaluating?: boolean;
+    catalogPlayers?: PlayerRecord[];
+    hostBoardOrder?: number[];
   }>(),
   {
     recommendations: () => [],
     isEvaluating: false,
+    catalogPlayers: () => [],
+    hostBoardOrder: () => [],
   }
 );
+
+const myRankById = computed<Map<number, number>>(() => {
+  const map = new Map<number, number>();
+  const sorted = [...props.catalogPlayers].sort(
+    (a, b) => a.consensus_adp - b.consensus_adp || a.id - b.id
+  );
+  for (let i = 0; i < sorted.length; i++) {
+    map.set(sorted[i].id, i + 1);
+  }
+  return map;
+});
+
+const espnRankById = computed<Map<number, number>>(() => {
+  const map = new Map<number, number>();
+  for (let i = 0; i < props.hostBoardOrder.length; i++) {
+    const pid = props.hostBoardOrder[i];
+    if (!map.has(pid)) {
+      map.set(pid, i + 1);
+    }
+  }
+  return map;
+});
+
+function computeTier(myRank: number | null): number | null {
+  if (myRank === null) return null;
+  if (myRank <= 12) return 1;
+  if (myRank <= 28) return 2;
+  if (myRank <= 52) return 3;
+  if (myRank <= 88) return 4;
+  if (myRank <= 135) return 5;
+  return 6;
+}
 
 const emit = defineEmits<{
   (e: 'mark-drafted', playerId: number, byMe: boolean): void;
@@ -59,6 +98,9 @@ function handleMarkDrafted(playerId: number, byMe: boolean): void {
       v-for="card in sortedTopThree"
       :key="`${card.rank}-${card.playerId}`"
       :card="card"
+      :my-rank="myRankById.get(card.playerId) ?? null"
+      :espn-rank="espnRankById.get(card.playerId) ?? null"
+      :tier="computeTier(myRankById.get(card.playerId) ?? null)"
       @mark-drafted="handleMarkDrafted"
     />
 

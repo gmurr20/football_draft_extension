@@ -1,18 +1,29 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import type {
   PositionalDeltas,
-  ReachTag,
   RecommendationCard,
 } from '../../shared/generated';
 
-const props = defineProps<{
-  card: RecommendationCard;
-}>();
+const props = withDefaults(
+  defineProps<{
+    card: RecommendationCard;
+    myRank?: number | null;
+    espnRank?: number | null;
+    tier?: number | null;
+  }>(),
+  {
+    myRank: null,
+    espnRank: null,
+    tier: null,
+  }
+);
 
 const emit = defineEmits<{
   (e: 'mark-drafted', playerId: number, byMe: boolean): void;
 }>();
+
+const showDetails = ref(false);
 
 const POS_NAMES = ['QB', 'RB', 'WR', 'TE', 'K', 'DST'] as const;
 const POS_CLASSES = ['pos-qb', 'pos-rb', 'pos-wr', 'pos-te', 'pos-k', 'pos-dst'] as const;
@@ -54,52 +65,9 @@ const deltaClass = computed(() => {
   return 'delta-flat';
 });
 
-const reachMeta = computed<{ label: string; cls: string }>(() => {
-  const tag: ReachTag = props.card.reachTag;
-  switch (tag) {
-    case 'value-lock':
-      return { label: 'VALUE LOCK', cls: 'tag-value-lock' };
-    case 'justified-reach':
-      return { label: 'JUSTIFIED REACH', cls: 'tag-justified-reach' };
-    case 'wait-target':
-      return { label: 'WAIT TARGET', cls: 'tag-wait-target' };
-    case 'toss-up':
-    default:
-      return { label: 'TOSS-UP', cls: 'tag-toss-up' };
-  }
-});
-
-const boardDeltaText = computed(() => {
-  const d = Math.round(safeFinite(props.card.boardDeltaSpots, 0));
-  if (d > 0) return `+${d} vs Host`;
-  if (d < 0) return `Reach ${d}`;
-  return 'At Host';
-});
-
-const boardDeltaClass = computed(() => {
-  const d = Math.round(safeFinite(props.card.boardDeltaSpots, 0));
-  if (d > 0) return 'bd-value';
-  if (d <= -4) return 'bd-reach';
-  return 'bd-even';
-});
-
 const survMix = computed(() => formatSurvivalPct(props.card.survivalMixed));
 const survEspn = computed(() => formatSurvivalPct(props.card.survivalEspn));
 const survAdp = computed(() => formatSurvivalPct(props.card.survivalConsensus));
-
-const breakEvenVerdict = computed<{ text: string; cls: string }>(() => {
-  const lbl = (props.card.breakEvenLabel || '').toLowerCase();
-  const pct = props.card.breakEvenSurvivalPct;
-
-  if (lbl === 'lock-now') {
-    return { text: 'Lock now', cls: 'be-lock' };
-  }
-  if (lbl === 'wait-dominant' || pct === null || !Number.isFinite(pct)) {
-    return { text: 'Wait-dominant', cls: 'be-wait' };
-  }
-  const clamped = Math.min(100, Math.max(0, Math.round(pct)));
-  return { text: `Need ≥${clamped}% to wait`, cls: 'be-thresh' };
-});
 
 interface PosDeltaChip {
   key: string;
@@ -153,11 +121,40 @@ const decompSummary = computed(() => {
     fullTitle: `Bye/Depth ${bye} · Cuff EV ${cuff} · Upside ${up} · p10–p90 ${p10}–${p90}`,
   };
 });
+const fitMeta = computed<{ label: string; cls: string }>(() => {
+  const slot = (props.card.targetSlot || '').toUpperCase();
+  const isStarter = slot !== '' && slot !== 'BENCH';
+  const delta = safeFinite(props.card.deltaVsComparison, 0);
+  if (isStarter && (props.card.rank === 1 || delta >= 0.3)) {
+    return { label: 'Great Fit', cls: 'fit-great' };
+  }
+  if (isStarter) {
+    return { label: 'Fills Need', cls: 'fit-need' };
+  }
+  if (props.card.rank === 1 || delta >= 0.1) {
+    return { label: 'Good Depth', cls: 'fit-good' };
+  }
+  return { label: 'Depth', cls: 'fit-depth' };
+});
+
+const survClass = computed(() => {
+  if (survMix.value <= 25) return 'metric-urgent';
+  if (survMix.value >= 65) return 'metric-safe';
+  return 'metric-mid';
+});
+
+const tierClass = computed(() => {
+  const t = props.tier ?? 6;
+  if (t === 1) return 'tier-1';
+  if (t === 2) return 'tier-2';
+  if (t === 3) return 'tier-3';
+  return 'tier-other';
+});
 </script>
 
 <template>
   <article class="rec-card" :class="{ 'is-hero': isHero }">
-    <!-- Row 1: Identity & Primary Value -->
+    <!-- Row 1: Identity, Tier & Projected Team PPG -->
     <div class="row-1">
       <div class="id-block">
         <div class="id-top">
@@ -170,6 +167,9 @@ const decompSummary = computed(() => {
           </h3>
         </div>
         <div class="id-sub">
+          <span v-if="props.tier !== null" class="tier-pill tabular" :class="tierClass">
+            Tier {{ props.tier }}
+          </span>
           <span class="team-bye tabular">{{ teamByeText }}</span>
           <span v-if="props.card.targetSlot" class="slot-pill">
             {{ props.card.targetSlot }}
@@ -177,111 +177,97 @@ const decompSummary = computed(() => {
         </div>
       </div>
 
-      <div class="score-block tabular">
-        <span class="ev-pts" :class="{ 'ev-hero': isHero }">
-          {{ formatPts(props.card.expectedLineupPts, 1) }}
-        </span>
-        <span class="ev-delta" :class="deltaClass">
-          {{ formatSigned(props.card.deltaVsComparison, 1) }}
-        </span>
+      <div class="score-block tabular" title="Projected weekly starting lineup points if you draft this player">
+        <span class="ev-label">Team PPG</span>
+        <div class="ev-row">
+          <span class="ev-pts" :class="{ 'ev-hero': isHero }">
+            {{ formatPts(props.card.expectedLineupPts, 1) }}
+          </span>
+          <span class="ev-delta" :class="deltaClass">
+            {{ formatSigned(props.card.deltaVsComparison, 1) }}
+          </span>
+        </div>
       </div>
     </div>
 
-    <!-- Row 2: Value / Gamble Well -->
-    <div class="row-2-well">
-      <div class="gamble-top">
-        <div class="gamble-tags">
-          <span class="reach-pill" :class="reachMeta.cls">
-            {{ reachMeta.label }}
-          </span>
-          <span class="board-delta tabular" :class="boardDeltaClass">
-            {{ boardDeltaText }}
-          </span>
-        </div>
-        <span class="be-verdict tabular" :class="breakEvenVerdict.cls">
-          {{ breakEvenVerdict.text }}
-        </span>
+    <!-- Row 2: Clean 4-Metric Human Strip -->
+    <div class="metric-grid tabular">
+      <div class="metric-cell" title="Overall rank in your active projection rankings">
+        <span class="metric-k">My Rank</span>
+        <span class="metric-v">{{ props.myRank !== null ? `#${props.myRank}` : '—' }}</span>
       </div>
-
-      <div class="survival-row tabular">
-        <span class="surv-item surv-primary">Mix {{ survMix }}%</span>
-        <span class="surv-sep" aria-hidden="true">·</span>
-        <span class="surv-item">ESPN {{ survEspn }}%</span>
-        <span class="surv-sep" aria-hidden="true">·</span>
-        <span class="surv-item">ADP {{ survAdp }}%</span>
+      <div class="metric-cell" title="ESPN live draft room ranking">
+        <span class="metric-k">ESPN</span>
+        <span class="metric-v">{{ props.espnRank !== null ? `#${props.espnRank}` : '—' }}</span>
+      </div>
+      <div class="metric-cell" title="Estimated chance this player is still available at your next pick">
+        <span class="metric-k">Avail Next</span>
+        <span class="metric-v" :class="survClass">{{ survMix }}%</span>
+      </div>
+      <div class="metric-cell" title="How well this player fits your current roster needs">
+        <span class="metric-k">Team Fit</span>
+        <span class="fit-pill" :class="fitMeta.cls">{{ fitMeta.label }}</span>
       </div>
     </div>
 
-    <!-- Row 3: Roster Shift, Build Path & Next Turn -->
-    <div class="row-3">
-      <div class="shift-line">
-        <div v-if="topPosDeltas.length > 0" class="pos-deltas">
-          <span
-            v-for="chip in topPosDeltas"
-            :key="chip.key"
-            class="delta-chip tabular"
-            :class="chip.positive ? 'chip-pos' : 'chip-neg'"
-          >
-            {{ chip.text }}
-          </span>
-        </div>
-        <span
-          v-if="props.card.topBuildPath"
-          class="build-path truncate"
-          :title="props.card.topBuildPath"
+    <!-- Row 3: Actions + Optional Expandable Math Details -->
+    <div class="footer-strip">
+      <button
+        type="button"
+        class="details-toggle"
+        :aria-expanded="showDetails"
+        @click="showDetails = !showDetails"
+      >
+        {{ showDetails ? 'Hide details ▴' : 'Details ▾' }}
+      </button>
+
+      <div class="action-btns">
+        <button
+          type="button"
+          class="btn-action btn-mine"
+          :title="`Draft ${props.card.name} to my roster`"
+          @click="emit('mark-drafted', props.card.playerId, true)"
         >
-          {{ props.card.topBuildPath }}
-        </span>
-      </div>
-
-      <div
-        v-if="nextTurnText"
-        class="next-turn-line truncate"
-        :title="`Likely next turn: ${nextTurnText}`"
-      >
-        <span class="next-label">Next:</span> {{ nextTurnText }}
+          My Pick
+        </button>
+        <button
+          type="button"
+          class="btn-action btn-taken"
+          :title="`Mark ${props.card.name} taken by opponent`"
+          @click="emit('mark-drafted', props.card.playerId, false)"
+        >
+          Taken
+        </button>
       </div>
     </div>
 
-    <!-- Row 4: Reason + Decomposition + Quick Actions -->
-    <div class="row-4">
-      <p
-        v-if="props.card.reasonLine"
-        class="reason-line truncate"
-        :title="props.card.reasonLine"
-      >
-        {{ props.card.reasonLine }}
-      </p>
-
-      <div class="footer-strip">
-        <div class="decomp-strip tabular truncate" :title="decompSummary.fullTitle">
-          <span>Bye {{ decompSummary.bye }}</span>
-          <span class="dot">·</span>
-          <span>Cuff {{ decompSummary.cuff }}</span>
-          <span class="dot">·</span>
-          <span>Up {{ decompSummary.up }}</span>
-          <span class="dot">·</span>
-          <span>{{ decompSummary.range }}</span>
-        </div>
-
-        <div class="action-btns">
-          <button
-            type="button"
-            class="btn-action btn-mine"
-            :title="`Draft ${props.card.name} to my roster`"
-            @click="emit('mark-drafted', props.card.playerId, true)"
-          >
-            My Pick
-          </button>
-          <button
-            type="button"
-            class="btn-action btn-taken"
-            :title="`Mark ${props.card.name} taken by opponent`"
-            @click="emit('mark-drafted', props.card.playerId, false)"
-          >
-            Taken
-          </button>
-        </div>
+    <!-- Collapsible Deep Math Drawer (Hidden by Default) -->
+    <div v-if="showDetails" class="details-drawer">
+      <div v-if="props.card.topBuildPath" class="detail-line">
+        <span class="detail-k">Build:</span>
+        <span class="detail-v">{{ props.card.topBuildPath }}</span>
+      </div>
+      <div v-if="nextTurnText" class="detail-line">
+        <span class="detail-k">Likely Next:</span>
+        <span class="detail-v">{{ nextTurnText }}</span>
+      </div>
+      <div class="detail-line tabular">
+        <span class="detail-k">Survival:</span>
+        <span class="detail-v">Mix {{ survMix }}% · ESPN {{ survEspn }}% · ADP {{ survAdp }}%</span>
+      </div>
+      <div v-if="topPosDeltas.length > 0" class="pos-deltas">
+        <span
+          v-for="chip in topPosDeltas"
+          :key="chip.key"
+          class="delta-chip tabular"
+          :class="chip.positive ? 'chip-pos' : 'chip-neg'"
+        >
+          {{ chip.text }}
+        </span>
+      </div>
+      <div class="detail-line tabular">
+        <span class="detail-k">Breakdown:</span>
+        <span class="detail-v">Bye {{ decompSummary.bye }} · Cuff {{ decompSummary.cuff }} · Upside {{ decompSummary.up }} · Range {{ decompSummary.range }}</span>
       </div>
     </div>
   </article>
@@ -305,6 +291,176 @@ const decompSummary = computed(() => {
   background: var(--bg-hero, #1c2230);
   border-color: var(--border-hero, rgba(52, 211, 153, 0.38));
   box-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.14);
+}
+
+.tier-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.tier-1 {
+  background: rgba(52, 211, 153, 0.18);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.tier-2 {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+}
+
+.tier-3 {
+  background: rgba(167, 139, 250, 0.16);
+  color: #c4b5fd;
+  border: 1px solid rgba(167, 139, 250, 0.3);
+}
+
+.tier-other {
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.ev-label {
+  font-size: 9px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  line-height: 1;
+}
+
+.ev-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 6px;
+  border-radius: 7px;
+  background: rgba(11, 15, 25, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.metric-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.metric-k {
+  font-size: 9px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+  line-height: 1.1;
+}
+
+.metric-v {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1f5f9;
+  line-height: 1.2;
+}
+
+.metric-urgent {
+  color: #fb7185;
+}
+
+.metric-mid {
+  color: #fbbf24;
+}
+
+.metric-safe {
+  color: #34d399;
+}
+
+.fit-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.fit-great {
+  background: rgba(52, 211, 153, 0.18);
+  color: #34d399;
+}
+
+.fit-need {
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+}
+
+.fit-good {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fbbf24;
+}
+
+.fit-depth {
+  background: rgba(148, 163, 184, 0.16);
+  color: #94a3b8;
+}
+
+.details-toggle {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.details-toggle:hover {
+  color: #cbd5e1;
+}
+
+.details-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.detail-line {
+  display: flex;
+  gap: 5px;
+  line-height: 1.3;
+}
+
+.detail-k {
+  color: #64748b;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.detail-v {
+  color: #cbd5e1;
 }
 
 /* Row 1 */

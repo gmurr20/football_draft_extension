@@ -205,6 +205,8 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
     <RecommendationList
       :recommendations="evaluation?.recommendations ?? []"
       :is-evaluating="isEvaluating"
+      :catalog-players="catalog?.players ?? []"
+      :host-board-order="draftState.hostBoardOrder"
       @mark-drafted="markDrafted"
     />
 
