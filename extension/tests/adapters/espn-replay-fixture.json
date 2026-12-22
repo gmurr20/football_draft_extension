@@ -1,0 +1,272 @@
+{
+  "fixtureVersion": 1,
+  "description": "Anonymized ESPN mock draft replay fixture for 12-team PPR + 10-team Superflex mSettings, DOM picks, hostBoardOrder queue rows, and optional passive WS frames.",
+  "draftId": "espn-mock-900123-2026",
+  "mSettings": {
+    "id": 900123,
+    "seasonId": 2026,
+    "settings": {
+      "name": "ESPN 12-Team PPR Mock",
+      "size": 12,
+      "draftSettings": {
+        "type": "SNAKE",
+        "isThirdRoundReversal": false,
+        "pickOrder": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+      },
+      "rosterSettings": {
+        "lineupSlotCounts": {
+          "0": 1,
+          "2": 2,
+          "4": 2,
+          "6": 1,
+          "16": 1,
+          "17": 1,
+          "20": 7,
+          "21": 1,
+          "23": 1
+        }
+      },
+      "scoringSettings": {
+        "scoringItems": [
+          { "statId": 3, "points": 0.04 },
+          { "statId": 4, "points": 4.0 },
+          { "statId": 20, "points": -2.0 },
+          { "statId": 24, "points": 0.1 },
+          { "statId": 25, "points": 6.0 },
+          { "statId": 42, "points": 0.1 },
+          { "statId": 43, "points": 6.0 },
+          { "statId": 53, "points": 1.0 },
+          { "statId": 72, "points": -2.0 }
+        ]
+      },
+      "scheduleSettings": {
+        "matchupPeriodCount": 17
+      }
+    }
+  },
+  "mSettingsSuperflex": {
+    "id": 900456,
+    "seasonId": 2026,
+    "settings": {
+      "name": "ESPN 10-Team Superflex Half-PPR",
+      "size": 10,
+      "draftSettings": {
+        "type": "SNAKE",
+        "isThirdRoundReversal": true,
+        "pickOrder": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+      },
+      "rosterSettings": {
+        "lineupSlotCounts": {
+          "0": 1,
+          "2": 2,
+          "4": 3,
+          "6": 1,
+          "7": 1,
+          "16": 0,
+          "17": 0,
+          "20": 6,
+          "23": 1
+        }
+      },
+      "scoringSettings": {
+        "scoringItems": [
+          { "statId": 3, "points": 0.04 },
+          { "statId": 4, "points": 6.0 },
+          { "statId": 20, "points": -2.0 },
+          { "statId": 24, "points": 0.1 },
+          { "statId": 25, "points": 6.0 },
+          { "statId": 42, "points": 0.1 },
+          { "statId": 43, "points": 6.0 },
+          { "statId": 53, "points": 0.5 },
+          { "statId": 72, "points": -2.0 }
+        ]
+      },
+      "scheduleSettings": {
+        "matchupPeriodCount": 17
+      }
+    }
+  },
+  "domPicks": [
+    {
+      "pickNo": 1,
+      "round": 1,
+      "teamSlot": 0,
+      "playerName": "Ja'Marr Chase",
+      "posTeamText": "CIN WR",
+      "espnPlayerId": "3900000",
+      "isKeeper": false,
+      "timestampMs": 1756000001000
+    },
+    {
+      "pickNo": 2,
+      "round": 1,
+      "teamSlot": 1,
+      "playerName": "Bijan Robinson",
+      "posTeamText": "ATL RB",
+      "espnPlayerId": "3900017",
+      "isKeeper": false,
+      "timestampMs": 1756000018000
+    },
+    {
+      "pickNo": 3,
+      "round": 1,
+      "teamSlot": 2,
+      "playerName": "Saquon Barkley",
+      "posTeamText": "PHI RB",
+      "isKeeper": false,
+      "timestampMs": 1756000035000
+    },
+    {
+      "pickNo": 4,
+      "round": 1,
+      "teamSlot": 3,
+      "playerName": "Justin Jefferson",
+      "posTeamText": "MIN WR",
+      "isKeeper": false,
+      "timestampMs": 1756000052000
+    },
+    {
+      "pickNo": 5,
+      "round": 1,
+      "teamSlot": 4,
+      "playerName": "Jahmyr Gibbs",
+      "posTeamText": "DET RB",
+      "isKeeper": false,
+      "timestampMs": 1756000070000
+    },
+    {
+      "pickNo": 6,
+      "round": 1,
+      "teamSlot": 5,
+      "playerName": "CeeDee Lamb",
+      "posTeamText": "DAL WR",
+      "isKeeper": false,
+      "timestampMs": 1756000088000
+    },
+    {
+      "pickNo": 7,
+      "round": 1,
+      "teamSlot": 6,
+      "playerName": "Puka Nacua",
+      "posTeamText": "LA WR",
+      "isKeeper": false,
+      "timestampMs": 1756000105000
+    },
+    {
+      "pickNo": 8,
+      "round": 1,
+      "teamSlot": 7,
+      "playerName": "Christian McCaffrey",
+      "posTeamText": "SF RB",
+      "isKeeper": false,
+      "timestampMs": 1756000122000
+    },
+    {
+      "pickNo": 9,
+      "round": 1,
+      "teamSlot": 8,
+      "playerName": "Amon-Ra St. Brown",
+      "posTeamText": "DET WR",
+      "isKeeper": false,
+      "timestampMs": 1756000140000
+    },
+    {
+      "pickNo": 10,
+      "round": 1,
+      "teamSlot": 9,
+      "playerName": "Malik Nabers",
+      "posTeamText": "NYG WR",
+      "isKeeper": false,
+      "timestampMs": 1756000158000
+    },
+    {
+      "pickNo": 11,
+      "round": 1,
+      "teamSlot": 10,
+      "playerName": "Brian Thomas Jr",
+      "posTeamText": "JAC WR",
+      "isKeeper": false,
+      "timestampMs": 1756000175000
+    },
+    {
+      "pickNo": 12,
+      "round": 1,
+      "teamSlot": 11,
+      "playerName": "Unlisted Practice Squad Rookie",
+      "posTeamText": "WSH WR",
+      "isKeeper": false,
+      "timestampMs": 1756000192000
+    }
+  ],
+  "queueRows": [
+    {
+      "playerName": "Nico Collins",
+      "posTeamText": "HOU WR",
+      "espnPlayerId": "3900170",
+      "rank": 1
+    },
+    {
+      "playerName": "De'Von Achane",
+      "posTeamText": "MIA RB",
+      "espnPlayerId": "3900187",
+      "rank": 2
+    },
+    {
+      "playerName": "Derrick Henry",
+      "posTeamText": "BAL RB",
+      "rank": 3
+    },
+    {
+      "playerName": "Ashton Jeanty",
+      "posTeamText": "LV RB",
+      "rank": 4
+    },
+    {
+      "playerName": "Brock Bowers",
+      "posTeamText": "LV TE",
+      "rank": 5
+    },
+    {
+      "playerName": "Drake London",
+      "posTeamText": "ATL WR",
+      "rank": 6
+    },
+    {
+      "playerName": "Jonathan Taylor",
+      "posTeamText": "IND RB",
+      "rank": 7
+    },
+    {
+      "playerName": "A.J. Brown",
+      "posTeamText": "PHI WR",
+      "rank": 8
+    },
+    {
+      "playerName": "Josh Jacobs",
+      "posTeamText": "GB RB",
+      "rank": 9
+    },
+    {
+      "playerName": "Trey McBride",
+      "posTeamText": "ARI TE",
+      "rank": 10
+    },
+    {
+      "playerName": "Josh Allen",
+      "posTeamText": "BUF QB",
+      "rank": 11
+    },
+    {
+      "playerName": "Lamar Jackson",
+      "posTeamText": "BAL QB",
+      "rank": 12
+    }
+  ],
+  "wsFrames": [
+    "SELECTED 1 3900000 0",
+    "AUTOPICK|pickNo=2|playerId=3900017|teamSlot=1",
+    "{\"type\":\"SELECTED\",\"pickNo\":3,\"playerId\":\"3900034\",\"teamSlot\":2}",
+    "HEARTBEAT 1756000200000",
+    "CHAT user123 good luck everyone"
+  ]
+}
