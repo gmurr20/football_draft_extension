@@ -280,14 +280,43 @@ export function startEspnIsolatedObserver(): () => void {
     return () => {};
   }
 
-  const context = extractEspnDraftContext(window.location.href);
+  let context = extractEspnDraftContext(window.location.href);
+  let lastHref = window.location.href;
   let draftPickOrder: number[] = [];
   const teamIdToDraftSlot = (teamId: number | null | undefined): number | null => {
     if (typeof teamId !== 'number' || !Number.isFinite(teamId) || teamId < 1) return null;
     const idx = draftPickOrder.indexOf(teamId);
     return idx >= 0 ? idx : teamId - 1;
   };
-  const getUserSlot = (): number | null => teamIdToDraftSlot(context.teamId);
+  const refreshContextFromUrl = (): boolean => {
+    const href = window.location.href;
+    if (href === lastHref) return false;
+    lastHref = href;
+    const next = extractEspnDraftContext(href);
+    const leagueChanged = next.draftId !== context.draftId;
+    const teamChanged = next.teamId !== context.teamId;
+    context = next;
+    if (leagueChanged) {
+      draftPickOrder = [];
+      lastFingerprint = '';
+      lastApiPickCount = -1;
+      wsPicksByKey.clear();
+    }
+    if (leagueChanged || teamChanged) {
+      const season = context.seasonId ?? new Date().getFullYear();
+      if (context.leagueId) {
+        void fetchAndEmitLeagueSettings(context.leagueId, season, context.teamId, (order) => {
+          draftPickOrder = order;
+        });
+      }
+      return true;
+    }
+    return false;
+  };
+  const getUserSlot = (): number | null => {
+    refreshContextFromUrl();
+    return teamIdToDraftSlot(context.teamId);
+  };
 
   let lastFingerprint = '';
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -675,10 +704,11 @@ export function startEspnIsolatedObserver(): () => void {
 
   // Perform initial DOM snapshot & optional same-origin `mSettings` + `mDraftDetail` polling
   emitSnapshot();
-  if (context.leagueId && context.seasonId) {
+  const initialSeason = context.seasonId ?? new Date().getFullYear();
+  if (context.leagueId) {
     void fetchAndEmitLeagueSettings(
       context.leagueId,
-      context.seasonId,
+      initialSeason,
       context.teamId,
       (order) => {
         draftPickOrder = order;
@@ -686,8 +716,13 @@ export function startEspnIsolatedObserver(): () => void {
     );
     void pollEspnDraftDetail();
     apiPollTimer = setInterval(() => {
+      refreshContextFromUrl();
       void pollEspnDraftDetail();
     }, 2500);
+  } else {
+    apiPollTimer = setInterval(() => {
+      refreshContextFromUrl();
+    }, 1500);
   }
 
   return () => {

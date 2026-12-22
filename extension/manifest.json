@@ -39,7 +39,8 @@
   "content_scripts": [
     {
       "matches": [
-        "https://fantasy.espn.com/football/draft*"
+        "https://fantasy.espn.com/football/draft*",
+        "https://fantasy.espn.com/football/waitingroom*"
       ],
       "js": [
         "src/adapters/espn/content-main.ts"

@@ -149,7 +149,9 @@ function isEspnDraftApiUrl(rawUrl: string): boolean {
 export function installPassiveEspnWsObserver(win: EspnMainWindow = window as EspnMainWindow): boolean {
   if (typeof win === 'undefined') return false;
   if (win.__DRAFT_COPILOT_ENABLE_ESPN_WS__ === false) return false;
-  const isDraftRoomPath = Boolean(win.location?.pathname?.startsWith('/football/draft'));
+  const pathname = win.location?.pathname ?? '';
+  const isDraftRoomPath =
+    pathname.startsWith('/football/draft') || pathname.startsWith('/football/waitingroom');
   if (win.__DRAFT_COPILOT_ENABLE_ESPN_WS__ !== true && !isDraftRoomPath) return false;
   if (win.__DRAFT_COPILOT_ESPN_WS_INSTALLED__ === true) return false;
   if (win.location?.origin !== ESPN_ALLOWED_ORIGIN) return false;
