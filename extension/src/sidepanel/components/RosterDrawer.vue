@@ -297,7 +297,7 @@ const filledBenchCount = computed(
 }
 
 .drawer-header:hover {
-  background: #1d222e;
+  background: var(--bg-inset);
 }
 
 .header-left {
@@ -384,7 +384,7 @@ const filledBenchCount = computed(
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: #141821;
+  background: var(--bg-inset);
 }
 
 .bye-banner {
@@ -451,7 +451,7 @@ const filledBenchCount = computed(
 
 .slot-row.bench-row.empty {
   border-color: #202634;
-  background: #11151d;
+  background: var(--bg-inset);
 }
 
 .slot-tag {

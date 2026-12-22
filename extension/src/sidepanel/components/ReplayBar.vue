@@ -249,26 +249,6 @@ async function onRanksFileChange(event: Event): Promise<void> {
         </div>
       </div>
 
-      <!-- Mode Toggle Pills -->
-      <div class="mode-row" role="group" aria-label="Replay Mode">
-        <button
-          type="button"
-          class="mode-pill"
-          :class="{ active: props.session.mode === 'audit' }"
-          @click="emit('set-mode', 'audit')"
-        >
-          Side-by-Side Audit
-        </button>
-        <button
-          type="button"
-          class="mode-pill"
-          :class="{ active: props.session.mode === 'counterfactual' }"
-          @click="emit('set-mode', 'counterfactual')"
-        >
-          Counterfactual
-        </button>
-      </div>
-
       <!-- Seat & Round 1 Override Row -->
       <div class="replay-options-row">
         <label class="opt-field">

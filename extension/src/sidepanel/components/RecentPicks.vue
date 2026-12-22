@@ -130,7 +130,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 }
 
 .drawer-header:hover {
-  background: #1d222e;
+  background: var(--bg-inset);
 }
 
 .header-left {
@@ -180,7 +180,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 .drawer-body {
   border-top: 1px solid #262c3a;
   padding: 6px 8px 8px;
-  background: #141821;
+  background: var(--bg-inset);
 }
 
 .empty-state {
@@ -321,7 +321,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 .undo-chip {
   appearance: none;
   border: 1px solid #333c50;
-  background: #1c2332;
+  background: var(--bg-inset);
   color: var(--text-secondary);
   font-size: 10px;
   font-weight: 600;
@@ -333,7 +333,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 }
 
 .undo-chip:hover {
-  background: #283145;
+  background: var(--bg-inset);
   color: var(--text-primary);
 }
 </style>

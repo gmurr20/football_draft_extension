@@ -1045,7 +1045,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 10px 12px 8px;
   border-bottom: 1px solid #262c3a;
-  background: #141821;
+  background: var(--bg-inset);
 }
 
 .modal-title-wrap {
@@ -1115,11 +1115,11 @@ onBeforeUnmount(() => {
 
 .tab-btn:hover {
   color: var(--text-primary);
-  background: #1a202d;
+  background: var(--bg-inset);
 }
 
 .tab-btn.active {
-  background: #222a3b;
+  background: var(--bg-inset);
   border-color: #34405a;
   color: var(--text-primary);
 }
@@ -1393,7 +1393,7 @@ onBeforeUnmount(() => {
 }
 
 .suggest-item:hover {
-  background: #232b3c;
+  background: var(--bg-inset);
 }
 
 .suggest-pos {
@@ -1515,7 +1515,7 @@ onBeforeUnmount(() => {
 }
 
 .seg-btn.active {
-  background: #232c3f;
+  background: var(--bg-inset);
   border-color: #394764;
   color: var(--text-primary);
 }
@@ -1581,7 +1581,7 @@ onBeforeUnmount(() => {
 .modal-footer {
   padding: 8px 12px;
   border-top: 1px solid #262c3a;
-  background: #141821;
+  background: var(--bg-inset);
   display: flex;
   justify-content: flex-end;
 }
@@ -1609,7 +1609,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 8px 9px;
   border-radius: 8px;
-  background: #131722;
+  background: var(--bg-inset);
   border: 1px solid #262e42;
 }
 
@@ -1685,7 +1685,7 @@ onBeforeUnmount(() => {
 }
 
 .espn-dot.active {
-  background: #10b981;
+  background: var(--accent-emerald);
   box-shadow: 0 0 6px rgba(16, 185, 129, 0.7);
 }
 </style>

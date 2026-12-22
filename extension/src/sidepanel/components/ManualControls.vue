@@ -364,7 +364,7 @@ onBeforeUnmount(() => {
 }
 
 .action-btn:hover:not(:disabled) {
-  background: #1f2634;
+  background: var(--bg-inset);
   border-color: #3d475e;
   color: var(--text-primary);
 }
@@ -447,7 +447,7 @@ onBeforeUnmount(() => {
 }
 
 .result-row.active {
-  background: #1d2433;
+  background: var(--bg-inset);
 }
 
 .player-info {
@@ -552,13 +552,13 @@ onBeforeUnmount(() => {
 }
 
 .taken-btn {
-  background: #1b2130;
+  background: var(--bg-inset);
   border-color: #2e374a;
   color: var(--text-secondary);
 }
 
 .taken-btn:hover {
-  background: #273044;
+  background: var(--bg-inset);
   color: var(--text-primary);
 }
 

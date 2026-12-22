@@ -1123,7 +1123,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
       return;
     }
 
-    const mode: ReplayMode = replaySession.value?.mode ?? 'audit';
+    const mode: ReplayMode = 'counterfactual';
     replaySession.value = createReplaySession(entries, label, mode);
     errorBanner.value = null;
 
@@ -1443,7 +1443,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
         hostBoardOrder: [...hostOrder],
       };
 
-      replaySession.value = createReplaySession(entries, 'Pro-Am 2026 (Greg FC · Slot 2)', 'audit');
+      replaySession.value = createReplaySession(entries, 'Pro-Am 2026 (Greg FC · Slot 2)', 'counterfactual');
       platform.value = 'manual';
       errorBanner.value = null;
 
