@@ -825,10 +825,10 @@ def ingest_fbg_csv(csv_path: Path, max_players: int = 440) -> list[dict[str, Any
         starter = team_list[0]
         if starter["_ppr_ppg"] < 11.5:
             continue
-        # Only link up to top 2 credible backups (RB2 / primary handcuff, base >= 2.5 PPG)
+        # Link only the single primary RB2 handcuff per team (never let 2 backups spike simultaneously)
         linked = 0
         for rec in team_list[1:]:
-            if linked >= 2:
+            if linked >= 1:
                 break
             base_ppg = rec["_ppr_ppg"]
             if base_ppg < 2.5 or base_ppg >= starter["_ppr_ppg"]:

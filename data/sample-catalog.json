@@ -11685,23 +11685,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "contingent_stats": {
-        "pass_yds": 0.0,
-        "pass_td": 0.0,
-        "interceptions": 0.0,
-        "rush_yds": 51.482,
-        "rush_td": 0.473,
-        "rec": 2.315,
-        "rec_yds": 18.019,
-        "rec_td": 0.129,
-        "fumbles_lost": 0.0,
-        "two_pt_conv": 0.0,
-        "fg_0_39": 0.0,
-        "fg_40_49": 0.0,
-        "fg_50_plus": 0.0,
-        "xp_made": 0.0,
-        "dst_base_ppg": 0.0
-      },
+      "contingent_stats": null,
       "ceiling_stats": {
         "pass_yds": 0.0,
         "pass_td": 0.0,
@@ -11719,7 +11703,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "starter_id": 8,
+      "starter_id": -1,
       "injury_prob": 0.141,
       "breakout_prob": 0.128,
       "consensus_adp": 399.0
@@ -12899,23 +12883,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "contingent_stats": {
-        "pass_yds": 0.0,
-        "pass_td": 0.0,
-        "interceptions": 0.0,
-        "rush_yds": 40.263,
-        "rush_td": 0.368,
-        "rec": 1.811,
-        "rec_yds": 14.091,
-        "rec_td": 0.1,
-        "fumbles_lost": 0.0,
-        "two_pt_conv": 0.0,
-        "fg_0_39": 0.0,
-        "fg_40_49": 0.0,
-        "fg_50_plus": 0.0,
-        "xp_made": 0.0,
-        "dst_base_ppg": 0.0
-      },
+      "contingent_stats": null,
       "ceiling_stats": {
         "pass_yds": 0.0,
         "pass_td": 0.0,
@@ -12933,7 +12901,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "starter_id": 71,
+      "starter_id": -1,
       "injury_prob": 0.3,
       "breakout_prob": 0.128,
       "consensus_adp": 83.0
@@ -13115,23 +13083,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "contingent_stats": {
-        "pass_yds": 0.0,
-        "pass_td": 0.0,
-        "interceptions": 0.0,
-        "rush_yds": 47.172,
-        "rush_td": 0.431,
-        "rec": 2.121,
-        "rec_yds": 16.508,
-        "rec_td": 0.118,
-        "fumbles_lost": 0.0,
-        "two_pt_conv": 0.0,
-        "fg_0_39": 0.0,
-        "fg_40_49": 0.0,
-        "fg_50_plus": 0.0,
-        "xp_made": 0.0,
-        "dst_base_ppg": 0.0
-      },
+      "contingent_stats": null,
       "ceiling_stats": {
         "pass_yds": 0.0,
         "pass_td": 0.0,
@@ -13149,7 +13101,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "starter_id": 11,
+      "starter_id": -1,
       "injury_prob": 0.133,
       "breakout_prob": 0.265,
       "consensus_adp": 206.0
@@ -13231,23 +13183,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "contingent_stats": {
-        "pass_yds": 0.0,
-        "pass_td": 0.0,
-        "interceptions": 0.0,
-        "rush_yds": 44.989,
-        "rush_td": 0.413,
-        "rec": 2.025,
-        "rec_yds": 15.748,
-        "rec_td": 0.111,
-        "fumbles_lost": 0.0,
-        "two_pt_conv": 0.0,
-        "fg_0_39": 0.0,
-        "fg_40_49": 0.0,
-        "fg_50_plus": 0.0,
-        "xp_made": 0.0,
-        "dst_base_ppg": 0.0
-      },
+      "contingent_stats": null,
       "ceiling_stats": {
         "pass_yds": 0.0,
         "pass_td": 0.0,
@@ -13265,7 +13201,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "starter_id": 15,
+      "starter_id": -1,
       "injury_prob": 0.127,
       "breakout_prob": 0.155,
       "consensus_adp": 183.0
@@ -13347,23 +13283,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "contingent_stats": {
-        "pass_yds": 0.0,
-        "pass_td": 0.0,
-        "interceptions": 0.0,
-        "rush_yds": 43.213,
-        "rush_td": 0.395,
-        "rec": 1.944,
-        "rec_yds": 15.124,
-        "rec_td": 0.109,
-        "fumbles_lost": 0.0,
-        "two_pt_conv": 0.0,
-        "fg_0_39": 0.0,
-        "fg_40_49": 0.0,
-        "fg_50_plus": 0.0,
-        "xp_made": 0.0,
-        "dst_base_ppg": 0.0
-      },
+      "contingent_stats": null,
       "ceiling_stats": {
         "pass_yds": 0.0,
         "pass_td": 0.0,
@@ -13381,7 +13301,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "starter_id": 23,
+      "starter_id": -1,
       "injury_prob": 0.136,
       "breakout_prob": 0.128,
       "consensus_adp": 404.0
@@ -13413,23 +13333,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "contingent_stats": {
-        "pass_yds": 0.0,
-        "pass_td": 0.0,
-        "interceptions": 0.0,
-        "rush_yds": 45.809,
-        "rush_td": 0.42,
-        "rec": 2.06,
-        "rec_yds": 16.032,
-        "rec_td": 0.114,
-        "fumbles_lost": 0.0,
-        "two_pt_conv": 0.0,
-        "fg_0_39": 0.0,
-        "fg_40_49": 0.0,
-        "fg_50_plus": 0.0,
-        "xp_made": 0.0,
-        "dst_base_ppg": 0.0
-      },
+      "contingent_stats": null,
       "ceiling_stats": {
         "pass_yds": 0.0,
         "pass_td": 0.0,
@@ -13447,7 +13351,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "starter_id": 13,
+      "starter_id": -1,
       "injury_prob": 0.13,
       "breakout_prob": 0.128,
       "consensus_adp": 331.0
@@ -13529,23 +13433,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "contingent_stats": {
-        "pass_yds": 0.0,
-        "pass_td": 0.0,
-        "interceptions": 0.0,
-        "rush_yds": 55.877,
-        "rush_td": 0.512,
-        "rec": 2.514,
-        "rec_yds": 19.559,
-        "rec_td": 0.141,
-        "fumbles_lost": 0.0,
-        "two_pt_conv": 0.0,
-        "fg_0_39": 0.0,
-        "fg_40_49": 0.0,
-        "fg_50_plus": 0.0,
-        "xp_made": 0.0,
-        "dst_base_ppg": 0.0
-      },
+      "contingent_stats": null,
       "ceiling_stats": {
         "pass_yds": 0.0,
         "pass_td": 0.0,
@@ -13563,7 +13451,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "starter_id": 2,
+      "starter_id": -1,
       "injury_prob": 0.133,
       "breakout_prob": 0.155,
       "consensus_adp": 230.0
@@ -14111,23 +13999,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "contingent_stats": {
-        "pass_yds": 0.0,
-        "pass_td": 0.0,
-        "interceptions": 0.0,
-        "rush_yds": 40.189,
-        "rush_td": 0.368,
-        "rec": 1.807,
-        "rec_yds": 14.066,
-        "rec_td": 0.1,
-        "fumbles_lost": 0.0,
-        "two_pt_conv": 0.0,
-        "fg_0_39": 0.0,
-        "fg_40_49": 0.0,
-        "fg_50_plus": 0.0,
-        "xp_made": 0.0,
-        "dst_base_ppg": 0.0
-      },
+      "contingent_stats": null,
       "ceiling_stats": {
         "pass_yds": 0.0,
         "pass_td": 0.0,
@@ -14145,7 +14017,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "starter_id": 29,
+      "starter_id": -1,
       "injury_prob": 0.136,
       "breakout_prob": 0.155,
       "consensus_adp": 261.0
@@ -14527,23 +14399,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "contingent_stats": {
-        "pass_yds": 0.0,
-        "pass_td": 0.0,
-        "interceptions": 0.0,
-        "rush_yds": 40.095,
-        "rush_td": 0.367,
-        "rec": 1.804,
-        "rec_yds": 14.035,
-        "rec_td": 0.101,
-        "fumbles_lost": 0.0,
-        "two_pt_conv": 0.0,
-        "fg_0_39": 0.0,
-        "fg_40_49": 0.0,
-        "fg_50_plus": 0.0,
-        "xp_made": 0.0,
-        "dst_base_ppg": 0.0
-      },
+      "contingent_stats": null,
       "ceiling_stats": {
         "pass_yds": 0.0,
         "pass_td": 0.0,
@@ -14561,7 +14417,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "starter_id": 40,
+      "starter_id": -1,
       "injury_prob": 0.3,
       "breakout_prob": 0.1,
       "consensus_adp": 236.0
@@ -15343,23 +15199,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "contingent_stats": {
-        "pass_yds": 0.0,
-        "pass_td": 0.0,
-        "interceptions": 0.0,
-        "rush_yds": 56.798,
-        "rush_td": 0.519,
-        "rec": 2.554,
-        "rec_yds": 19.881,
-        "rec_td": 0.139,
-        "fumbles_lost": 0.0,
-        "two_pt_conv": 0.0,
-        "fg_0_39": 0.0,
-        "fg_40_49": 0.0,
-        "fg_50_plus": 0.0,
-        "xp_made": 0.0,
-        "dst_base_ppg": 0.0
-      },
+      "contingent_stats": null,
       "ceiling_stats": {
         "pass_yds": 0.0,
         "pass_td": 0.0,
@@ -15377,7 +15217,7 @@
         "xp_made": 0.0,
         "dst_base_ppg": 0.0
       },
-      "starter_id": 0,
+      "starter_id": -1,
       "injury_prob": 0.3,
       "breakout_prob": 0.1,
       "consensus_adp": 182.0
