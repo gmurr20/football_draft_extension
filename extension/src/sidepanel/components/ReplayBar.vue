@@ -41,6 +41,8 @@ const emit = defineEmits<{
 type DrawerKind = 'none' | 'recap' | 'ranks';
 
 const activeDrawer = ref<DrawerKind>('none');
+const showBacktestTeam = ref(false);
+const POS_LABELS = ['QB', 'RB', 'WR', 'TE', 'K', 'DST'] as const;
 const recapText = ref('');
 const recapLabel = ref('');
 const ranksText = ref('');
@@ -267,10 +269,10 @@ async function onRanksFileChange(event: Event): Promise<void> {
           type="button"
           class="ctrl-btn auto-ctrl"
           :disabled="isComplete || props.isAutoBacktesting"
-          title="Auto-simulate full counterfactual backtest taking Copilot #1 at every turn"
+          title="Fast counterfactual draft trusting Copilot #1 at every turn (~2s total)"
           @click="emit('auto-backtest')"
         >
-          {{ props.isAutoBacktesting ? 'Simming…' : 'Auto-Grade #1' }}
+          {{ props.isAutoBacktesting ? 'Simming…' : 'Fast Sim (#1)' }}
         </button>
       </div>
 
@@ -290,8 +292,11 @@ async function onRanksFileChange(event: Event): Promise<void> {
             >
               {{ props.backtestGrade.grade }}
             </span>
-            <span class="grade-title">
-              {{ props.backtestGrade.isComplete ? 'Final Backtest' : 'Live Backtest' }}
+            <span class="rank-pill">
+              Rank #{{ props.backtestGrade.replayLeagueRank }}/{{ props.backtestGrade.numTeams }}
+            </span>
+            <span class="actual-rank-hint">
+              (Act #{{ props.backtestGrade.actualLeagueRank }})
             </span>
           </div>
           <span
@@ -306,8 +311,29 @@ async function onRanksFileChange(event: Event): Promise<void> {
           </span>
         </div>
         <div class="grade-meta">
-          <span>Replay {{ props.backtestGrade.replayWeeklyPts.toFixed(1) }} vs Actual {{ props.backtestGrade.actualWeeklyPts.toFixed(1) }}</span>
-          <span>Match {{ props.backtestGrade.picksMatchedCount }}/{{ props.backtestGrade.picksComparedCount }}</span>
+          <span>Copilot {{ props.backtestGrade.replayWeeklyPts.toFixed(1) }} vs Actual {{ props.backtestGrade.actualWeeklyPts.toFixed(1) }}</span>
+          <button
+            type="button"
+            class="team-toggle-btn"
+            @click="showBacktestTeam = !showBacktestTeam"
+          >
+            {{ showBacktestTeam ? 'Hide Team' : `Team (${props.backtestGrade.replayRoster.length})` }}
+          </button>
+        </div>
+
+        <div v-if="showBacktestTeam && props.backtestGrade.replayRoster.length > 0" class="backtest-team-list">
+          <div
+            v-for="pick in props.backtestGrade.replayRoster"
+            :key="pick.pickNo"
+            class="bt-row"
+            :class="{ 'is-changed': pick.changedFromActual }"
+          >
+            <span class="bt-rd">R{{ pick.round }}</span>
+            <span class="bt-pos" :class="`pos-${pick.posId}`">{{ POS_LABELS[pick.posId] ?? 'FLX' }}</span>
+            <span class="bt-name truncate">{{ pick.playerName }}</span>
+            <span v-if="pick.isKeeper" class="keeper-tag">K</span>
+            <span v-else-if="pick.changedFromActual" class="bt-diff-dot" title="Copilot pick (differs from actual)">●</span>
+          </div>
         </div>
       </div>
 
@@ -750,6 +776,90 @@ async function onRanksFileChange(event: Event): Promise<void> {
   justify-content: space-between;
   font-size: 10px;
   color: #94a3b8;
+}
+
+.rank-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.actual-rank-hint {
+  font-size: 10px;
+  color: #64748b;
+}
+
+.team-toggle-btn {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #93c5fd;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.team-toggle-btn:hover {
+  background: rgba(147, 197, 253, 0.14);
+}
+
+.backtest-team-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.bt-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.bt-row.is-changed {
+  background: rgba(52, 211, 153, 0.06);
+}
+
+.bt-rd {
+  width: 22px;
+  flex-shrink: 0;
+  color: #64748b;
+  font-weight: 700;
+}
+
+.bt-pos {
+  width: 26px;
+  flex-shrink: 0;
+  text-align: center;
+  font-size: 9px;
+  font-weight: 700;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.bt-pos.pos-0 { color: #fb7185; background: rgba(251, 113, 133, 0.14); }
+.bt-pos.pos-1 { color: #34d399; background: rgba(52, 211, 153, 0.14); }
+.bt-pos.pos-2 { color: #38bdf8; background: rgba(56, 189, 248, 0.14); }
+.bt-pos.pos-3 { color: #fbbf24; background: rgba(251, 191, 36, 0.14); }
+.bt-pos.pos-4 { color: #a78bfa; background: rgba(167, 139, 250, 0.14); }
+.bt-pos.pos-5 { color: #94a3b8; background: rgba(148, 163, 184, 0.14); }
+
+.bt-name {
+  flex: 1;
+  color: #e2e8f0;
+}
+
+.bt-diff-dot {
+  color: #34d399;
+  font-size: 8px;
 }
 
 .ctrl-btn {

@@ -355,7 +355,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     return map;
   }
 
-  async function runEvaluation(): Promise<void> {
+  async function runEvaluation(overrideConfig?: SimConfig): Promise<void> {
     if (isDisposed || !catalog.value) {
       return;
     }
@@ -380,7 +380,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
         engineMode.value = summary.engineMode;
       }
 
-      const result = await pool.evaluate(draftState.value, simConfig.value);
+      const result = await pool.evaluate(draftState.value, overrideConfig ?? simConfig.value);
       if (isDisposed || token !== evalRequestToken) {
         return;
       }
@@ -1137,8 +1137,13 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
           continue;
         }
 
-        // Evaluate Copilot #1 using live WASM worker pool
-        await runEvaluation();
+        // Fast backtest config (64 CRN rollouts x 1 season draw -> ~60-80ms per turn, ~1.5s full draft)
+        const fastConfig: SimConfig = {
+          ...simConfig.value,
+          numRollouts: Math.min(simConfig.value.numRollouts, 64),
+          seasonDrawsPerRollout: 1,
+        };
+        await runEvaluation(fastConfig);
         const topRec = evaluation.value?.recommendations?.[0];
         if (topRec && topRec.playerId < catalog.value.players.length) {
           draftState.value = applyPickIdempotent(draftState.value, {

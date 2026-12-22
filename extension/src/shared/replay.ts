@@ -1230,7 +1230,64 @@ export function stepReplayOnePick(
     const isOpponentPick = entry.teamSlot !== draftState.userSlot;
     const isSniped = entry.playerId !== null && draftedIds.has(entry.playerId);
 
-    if (isOpponentPick && isSniped) {
+    if (isOpponentPick && !entry.isKeeper) {
+      // Check if the user passed on an earlier historical user pick (e.g. Nico Collins at #23)
+      // that would realistically be scooped by an opponent within ~3 picks instead of falling rounds.
+      let fallenPassedPick: ReplayPickEntry | null = null;
+      for (const prev of session.entries) {
+        if (
+          prev.teamSlot === draftState.userSlot &&
+          !prev.isKeeper &&
+          prev.playerId !== null &&
+          !draftedIds.has(prev.playerId) &&
+          entry.pickNo >= prev.pickNo + 3
+        ) {
+          fallenPassedPick = prev;
+          break;
+        }
+      }
+
+      if (isSniped || fallenPassedPick !== null) {
+        const substitute =
+          fallenPassedPick !== null && fallenPassedPick.playerId !== null
+            ? catalog.players.find((p) => p.id === fallenPassedPick!.playerId) ??
+              findHighestRankedAvailable(draftState, catalog, draftedIds)
+            : findHighestRankedAvailable(draftState, catalog, draftedIds);
+        const subId = substitute ? substitute.id : null;
+        const subName = substitute ? substitute.name : 'Unmatched (Auto)';
+
+        nextDraftState = applyPickIdempotent(draftState, {
+          pickNo: entry.pickNo,
+          round: entry.round,
+          teamSlot: entry.teamSlot,
+          playerId: subId,
+          isKeeper: entry.isKeeper,
+        });
+
+        nextSubstitutions = [
+          ...session.substitutions,
+          {
+            pickNo: entry.pickNo,
+            originalName: entry.playerName,
+            substitutedName: subName,
+          },
+        ];
+
+        appliedPick = {
+          ...entry,
+          playerId: subId,
+          playerName: subName,
+        };
+      } else {
+        nextDraftState = applyPickIdempotent(draftState, {
+          pickNo: entry.pickNo,
+          round: entry.round,
+          teamSlot: entry.teamSlot,
+          playerId: entry.playerId,
+          isKeeper: entry.isKeeper,
+        });
+      }
+    } else if (isOpponentPick && isSniped) {
       const substitute = findHighestRankedAvailable(draftState, catalog, draftedIds);
       const subId = substitute ? substitute.id : null;
       const subName = substitute ? substitute.name : 'Unmatched (Auto)';
@@ -1355,16 +1412,30 @@ export function jumpReplayToUserTurn(
 // 4. Backtest Grader (Replay/Copilot Roster vs Actual Historical Roster)
 // ---------------------------------------------------------------------------
 
+export interface BacktestRosterPick {
+  round: number;
+  pickNo: number;
+  playerName: string;
+  posId: number;
+  team: string;
+  isKeeper: boolean;
+  changedFromActual: boolean;
+}
+
 export interface ReplayBacktestGrade {
   grade: string;
   actualWeeklyPts: number;
   replayWeeklyPts: number;
   deltaWeeklyPts: number;
   deltaSeasonPts: number;
+  replayLeagueRank: number;
+  actualLeagueRank: number;
+  numTeams: number;
   actualRosterCount: number;
   replayRosterCount: number;
   picksMatchedCount: number;
   picksComparedCount: number;
+  replayRoster: BacktestRosterPick[];
   posDeltas: {
     qb: number;
     rb: number;
@@ -1605,16 +1676,90 @@ export function gradeReplayBacktest(
   const deltaWeekly = replayEval.total - actualEval.total;
   const numWeeks = Math.max(1, league.num_weeks || 17);
 
+  // Score all teams in the league (1..numTeams) to compute exact league rank for both Replay and Actual
+  const numTeams = Math.max(2, league.num_teams || 12);
+  const opponentReplayRosters: Set<number>[] = Array.from({ length: numTeams }, () => new Set<number>());
+  const opponentActualRosters: Set<number>[] = Array.from({ length: numTeams }, () => new Set<number>());
+
+  for (const k of league.keepers) {
+    if (k.team_slot >= 0 && k.team_slot < numTeams && k.player_id !== null && k.player_id !== undefined) {
+      opponentReplayRosters[k.team_slot].add(k.player_id);
+      opponentActualRosters[k.team_slot].add(k.player_id);
+    }
+  }
+  for (const p of draftState.picks) {
+    if (p.teamSlot >= 0 && p.teamSlot < numTeams && p.playerId !== null) {
+      opponentReplayRosters[p.teamSlot].add(p.playerId);
+    }
+  }
+  for (const e of session.entries.slice(0, session.cursorIndex)) {
+    if (e.teamSlot >= 0 && e.teamSlot < numTeams && e.playerId !== null) {
+      opponentActualRosters[e.teamSlot].add(e.playerId);
+    }
+  }
+
+  let replayLeagueRank = 1;
+  let actualLeagueRank = 1;
+  for (let slot = 0; slot < numTeams; slot++) {
+    if (slot === mySlot) continue;
+    const oppReplayPts = evaluateRosterWeeklyWeighted(
+      Array.from(opponentReplayRosters[slot]),
+      catalog,
+      league,
+      waiver
+    ).total;
+    if (oppReplayPts > replayEval.total + 1e-4) {
+      replayLeagueRank += 1;
+    }
+    const oppActualPts = evaluateRosterWeeklyWeighted(
+      Array.from(opponentActualRosters[slot]),
+      catalog,
+      league,
+      waiver
+    ).total;
+    if (oppActualPts > actualEval.total + 1e-4) {
+      actualLeagueRank += 1;
+    }
+  }
+
+  // Build ordered drafted team list for userSlot
+  const byId = new Map<number, PlayerRecord>();
+  for (const p of catalog.players) byId.set(p.id, p);
+  const actualByPick = new Map<number, number | null>();
+  for (const e of userActualEntries) {
+    actualByPick.set(e.pickNo, e.playerId);
+  }
+  const replayRoster: BacktestRosterPick[] = draftState.picks
+    .filter((p) => p.teamSlot === mySlot && p.playerId !== null)
+    .sort((a, b) => a.round - b.round || a.pickNo - b.pickNo)
+    .map((p) => {
+      const pl = byId.get(p.playerId!);
+      const actualId = actualByPick.get(p.pickNo) ?? null;
+      return {
+        round: p.round,
+        pickNo: p.pickNo,
+        playerName: pl?.name ?? `Player #${p.playerId}`,
+        posId: pl?.pos_id ?? 2,
+        team: pl?.team ?? 'FA',
+        isKeeper: p.isKeeper,
+        changedFromActual: !p.isKeeper && actualId !== p.playerId,
+      };
+    });
+
   return {
     grade: deltaToGrade(deltaWeekly),
     actualWeeklyPts: Math.round(actualEval.total * 100) / 100,
     replayWeeklyPts: Math.round(replayEval.total * 100) / 100,
     deltaWeeklyPts: Math.round(deltaWeekly * 100) / 100,
     deltaSeasonPts: Math.round(deltaWeekly * numWeeks * 10) / 10,
+    replayLeagueRank,
+    actualLeagueRank,
+    numTeams,
     actualRosterCount: actualIds.size,
     replayRosterCount: replayIds.size,
     picksMatchedCount: matched,
     picksComparedCount: compared,
+    replayRoster,
     posDeltas: {
       qb: Math.round((replayEval.pos.qb - actualEval.pos.qb) * 100) / 100,
       rb: Math.round((replayEval.pos.rb - actualEval.pos.rb) * 100) / 100,
