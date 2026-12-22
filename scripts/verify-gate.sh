@@ -116,7 +116,7 @@ for js_file in dist.rglob("*.js"):
 print(f"  OK: dist/manifest.json valid (side_panel -> {side_panel_rel})")
 PY
 
-if [[ "$PHASE" == "phase1" || "$PHASE" == "phase2" ]]; then
+if [[ "$PHASE" == "phase1" || "$PHASE" == "phase2" || "$PHASE" == "phase3" ]]; then
   # Phase 1.1: Rust workspace unit & parity test suite
   echo "[Phase 1: 1/3] Running cargo test --workspace..."
   cargo test --workspace
@@ -135,7 +135,7 @@ if [[ "$PHASE" == "phase1" || "$PHASE" == "phase2" ]]; then
   python3 python-prep/verify_lp_parity.py
 fi
 
-if [[ "$PHASE" == "phase2" ]]; then
+if [[ "$PHASE" == "phase2" || "$PHASE" == "phase3" ]]; then
   # Phase 2.1: Build release WASM on stable Rust
   echo "[Phase 2: 1/4] Building release WASM (wasm-pack --target web --release)..."
   wasm-pack build crates/draft-sim-wasm --target web --release --out-dir ../../extension/src/wasm
@@ -196,6 +196,44 @@ for asset in audit_targets:
 print(
     f"  OK: Audited {len(audit_targets)} JS/HTML/WASM-glue assets + {wasm_bin.stat().st_size // 1024} KiB WASM binary "
     f"(zero eval, zero new Function, zero remote JS/WASM URLs, valid MV3 CSP)"
+)
+PY
+fi
+
+if [[ "$PHASE" == "phase3" ]]; then
+  # Phase 3.1: Full 16-round manual draft, persistence, catalog import & 3-card invariant check
+  echo "[Phase 3: 1/2] Running Phase 3 manual draft, persistence & 3-card verification..."
+  node scripts/test-phase3-manual-draft.mjs
+
+  # Phase 3.2: Side Panel bundle & bundled catalog presence check
+  echo "[Phase 3: 2/2] Verifying Side Panel bundle & default catalog in extension/dist/..."
+  python3 - <<'PY'
+import json
+import re
+from pathlib import Path
+
+dist = Path("extension/dist")
+manifest = json.loads((dist / "manifest.json").read_text())
+side_panel_rel = manifest["side_panel"]["default_path"]
+html_path = dist / side_panel_rel
+assert html_path.exists(), f"Missing side panel HTML: {html_path}"
+
+html_text = html_path.read_text(encoding="utf-8")
+script_srcs = re.findall(r'<script[^>]+src="([^"]+)"', html_text)
+css_hrefs = re.findall(r'<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"', html_text)
+assert len(script_srcs) >= 1, "Side panel HTML missing compiled JS bundle reference"
+assert len(css_hrefs) >= 1, "Side panel HTML missing compiled CSS bundle reference"
+
+for rel in script_srcs + css_hrefs:
+    asset = dist / rel.lstrip("/")
+    assert asset.exists() and asset.stat().st_size > 0, f"Missing or empty side panel asset: {asset}"
+
+default_cat = dist / "data/default-catalog.json"
+assert default_cat.exists() and default_cat.stat().st_size > 0, "Missing bundled extension/dist/data/default-catalog.json"
+
+print(
+    f"  OK: Side Panel HTML ({side_panel_rel}), {len(script_srcs)} JS + {len(css_hrefs)} CSS bundles, "
+    f"and bundled default-catalog.json ({default_cat.stat().st_size // 1024} KiB) verified"
 )
 PY
 fi
