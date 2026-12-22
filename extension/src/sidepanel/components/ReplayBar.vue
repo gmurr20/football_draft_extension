@@ -1,0 +1,852 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import type {
+  ReplayMode,
+  ReplayPickEntry,
+  ReplaySession,
+} from '../../shared/replay';
+
+const props = withDefaults(
+  defineProps<{
+    session?: ReplaySession | null;
+    actualUserPick?: ReplayPickEntry | null;
+    onTheClock?: boolean;
+    hostRankingsCount?: number;
+  }>(),
+  {
+    session: null,
+    actualUserPick: null,
+    onTheClock: false,
+    hostRankingsCount: 0,
+  }
+);
+
+const emit = defineEmits<{
+  (e: 'load-recap', rawText: string, label: string): void;
+  (e: 'load-host-rankings', rawText: string): void;
+  (e: 'set-mode', mode: ReplayMode): void;
+  (e: 'step-one'): void;
+  (e: 'jump-to-user'): void;
+  (e: 'take-actual-pick'): void;
+  (e: 'clear-replay'): void;
+}>();
+
+type DrawerKind = 'none' | 'recap' | 'ranks';
+
+const activeDrawer = ref<DrawerKind>('none');
+const recapText = ref('');
+const recapLabel = ref('');
+const ranksText = ref('');
+const drawerError = ref('');
+
+const recapFileRef = ref<HTMLInputElement | null>(null);
+const ranksFileRef = ref<HTMLInputElement | null>(null);
+
+const isActive = computed(() => Boolean(props.session && props.session.active));
+
+const totalEntries = computed(() => props.session?.entries.length ?? 0);
+
+const currentCursor = computed(() => {
+  if (!props.session) return 0;
+  return Math.max(0, Math.min(props.session.cursorIndex, props.session.entries.length));
+});
+
+const isComplete = computed(
+  () => isActive.value && currentCursor.value >= totalEntries.value
+);
+
+const substitutionCount = computed(
+  () => props.session?.substitutions.length ?? 0
+);
+
+const substitutionTooltip = computed(() => {
+  const subs = props.session?.substitutions ?? [];
+  if (subs.length === 0) return '';
+  return subs
+    .slice(-6)
+    .map((s) => `#${s.pickNo}: ${s.originalName} → ${s.substitutedName}`)
+    .join('\n');
+});
+
+const showActualCallout = computed(
+  () => isActive.value && props.onTheClock && props.actualUserPick !== null
+);
+
+function toggleDrawer(kind: DrawerKind): void {
+  drawerError.value = '';
+  activeDrawer.value = activeDrawer.value === kind ? 'none' : kind;
+}
+
+function closeDrawer(): void {
+  drawerError.value = '';
+  activeDrawer.value = 'none';
+}
+
+function handleSubmitRecap(): void {
+  const raw = recapText.value.trim();
+  if (!raw) {
+    drawerError.value = 'Paste a draft recap (CSV, JSON, or ESPN text) or upload a file.';
+    return;
+  }
+  const label = recapLabel.value.trim() || 'Pasted Recap';
+  emit('load-recap', raw, label);
+  recapText.value = '';
+  recapLabel.value = '';
+  closeDrawer();
+}
+
+function handleSubmitRanks(): void {
+  const raw = ranksText.value.trim();
+  if (!raw) {
+    drawerError.value = 'Paste ESPN preseason rankings (list, CSV, or JSON) or upload a file.';
+    return;
+  }
+  emit('load-host-rankings', raw);
+  ranksText.value = '';
+  closeDrawer();
+}
+
+function triggerRecapFile(): void {
+  recapFileRef.value?.click();
+}
+
+function triggerRanksFile(): void {
+  ranksFileRef.value?.click();
+}
+
+async function onRecapFileChange(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement | null;
+  const file = input?.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    recapText.value = text;
+    if (!recapLabel.value.trim()) {
+      recapLabel.value = file.name.replace(/\.[^.]+$/, '');
+    }
+    drawerError.value = '';
+  } catch {
+    drawerError.value = 'Failed to read draft recap file.';
+  } finally {
+    if (input) input.value = '';
+  }
+}
+
+async function onRanksFileChange(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement | null;
+  const file = input?.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    ranksText.value = text;
+    drawerError.value = '';
+  } catch {
+    drawerError.value = 'Failed to read rankings file.';
+  } finally {
+    if (input) input.value = '';
+  }
+}
+</script>
+
+<template>
+  <section class="replay-bar" :class="{ 'is-active': isActive }" aria-label="Historical Draft Replay Playground">
+    <!-- Inactive Collapsed Bar -->
+    <div v-if="!isActive" class="collapsed-row">
+      <button
+        type="button"
+        class="replay-launch-btn"
+        :class="{ 'is-open': activeDrawer === 'recap' }"
+        @click="toggleDrawer('recap')"
+      >
+        <span class="launch-dot" aria-hidden="true"></span>
+        <span>Replay Playground</span>
+      </button>
+
+      <button
+        type="button"
+        class="ranks-btn tabular"
+        :class="{
+          'is-open': activeDrawer === 'ranks',
+          'has-ranks': props.hostRankingsCount > 0,
+        }"
+        :title="
+          props.hostRankingsCount > 0
+            ? `${props.hostRankingsCount} ESPN host rankings loaded`
+            : 'Upload ESPN preseason rankings for opponent host board'
+        "
+        @click="toggleDrawer('ranks')"
+      >
+        <span>ESPN Ranks</span>
+        <span v-if="props.hostRankingsCount > 0" class="ranks-count">
+          {{ props.hostRankingsCount }}
+        </span>
+      </button>
+    </div>
+
+    <!-- Active Replay Bar -->
+    <template v-else-if="props.session">
+      <div class="active-header">
+        <div class="active-meta">
+          <span class="replay-badge">REPLAY</span>
+          <span class="source-label truncate" :title="props.session.sourceLabel">
+            {{ props.session.sourceLabel }}
+          </span>
+          <span class="progress-pill tabular">
+            Pick {{ currentCursor }} / {{ totalEntries }}
+          </span>
+          <span
+            v-if="substitutionCount > 0"
+            class="sub-badge tabular"
+            :title="substitutionTooltip"
+          >
+            {{ substitutionCount }} {{ substitutionCount === 1 ? 'sub' : 'subs' }}
+          </span>
+        </div>
+
+        <div class="header-right">
+          <button
+            type="button"
+            class="mini-btn tabular"
+            :class="{
+              'is-open': activeDrawer === 'ranks',
+              'has-ranks': props.hostRankingsCount > 0,
+            }"
+            title="Load ESPN Preseason Rankings"
+            @click="toggleDrawer('ranks')"
+          >
+            Ranks<template v-if="props.hostRankingsCount > 0"> ({{ props.hostRankingsCount }})</template>
+          </button>
+          <button
+            type="button"
+            class="mini-btn exit-btn"
+            title="Exit Replay Playground"
+            @click="emit('clear-replay')"
+          >
+            Exit
+          </button>
+        </div>
+      </div>
+
+      <!-- Mode Toggle Pills -->
+      <div class="mode-row" role="group" aria-label="Replay Mode">
+        <button
+          type="button"
+          class="mode-pill"
+          :class="{ active: props.session.mode === 'audit' }"
+          @click="emit('set-mode', 'audit')"
+        >
+          Side-by-Side Audit
+        </button>
+        <button
+          type="button"
+          class="mode-pill"
+          :class="{ active: props.session.mode === 'counterfactual' }"
+          @click="emit('set-mode', 'counterfactual')"
+        >
+          Counterfactual
+        </button>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="controls-row">
+        <button
+          type="button"
+          class="ctrl-btn"
+          :disabled="isComplete"
+          title="Apply next historical pick"
+          @click="emit('step-one')"
+        >
+          Step +1
+        </button>
+        <button
+          type="button"
+          class="ctrl-btn primary-ctrl"
+          :disabled="isComplete"
+          title="Advance opponent picks until your turn"
+          @click="emit('jump-to-user')"
+        >
+          Jump to My Turn
+        </button>
+      </div>
+
+      <!-- On-the-clock Actual Draft Pick Callout -->
+      <div v-if="showActualCallout && props.actualUserPick" class="actual-callout">
+        <div class="actual-info">
+          <span class="actual-label">Actual Draft Pick:</span>
+          <span class="actual-name truncate" :title="props.actualUserPick.playerName">
+            {{ props.actualUserPick.playerName }}
+          </span>
+          <span v-if="props.actualUserPick.isKeeper" class="keeper-tag">K</span>
+          <span
+            v-if="props.actualUserPick.playerId === null"
+            class="unmatched-tag"
+            title="Player not matched in active catalog"
+          >
+            ?
+          </span>
+        </div>
+        <button
+          type="button"
+          class="apply-actual-btn"
+          title="Apply your historical pick (or click My Pick on #1 card to branch counterfactually)"
+          @click="emit('take-actual-pick')"
+        >
+          Apply Actual
+        </button>
+      </div>
+    </template>
+
+    <!-- Inline Uploader / Paste Drawer: Draft Recap -->
+    <div v-if="activeDrawer === 'recap'" class="drawer">
+      <div class="drawer-head">
+        <span class="drawer-title">Load Past Draft Recap</span>
+        <span class="drawer-hint">CSV · JSON · ESPN Paste</span>
+      </div>
+
+      <input
+        v-model="recapLabel"
+        type="text"
+        class="drawer-input"
+        placeholder="Label (e.g. 2025 ESPN 12tm PPR)"
+        aria-label="Draft recap label"
+      />
+
+      <textarea
+        v-model="recapText"
+        class="drawer-textarea"
+        rows="4"
+        placeholder="Paste ESPN Draft Recap, CSV (pickNo,round,teamSlot,playerName,isKeeper), or JSON array..."
+        aria-label="Draft recap content"
+      ></textarea>
+
+      <p v-if="drawerError" class="drawer-error">{{ drawerError }}</p>
+
+      <div class="drawer-actions">
+        <input
+          ref="recapFileRef"
+          type="file"
+          accept=".csv,.json,.txt"
+          class="hidden-file"
+          @change="onRecapFileChange"
+        />
+        <button type="button" class="drawer-btn" @click="triggerRecapFile">
+          Upload File
+        </button>
+        <div class="drawer-actions-right">
+          <button type="button" class="drawer-btn" @click="closeDrawer">
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="drawer-btn submit-btn"
+            @click="handleSubmitRecap"
+          >
+            Load Recap
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Inline Uploader / Paste Drawer: ESPN Preseason Rankings -->
+    <div v-if="activeDrawer === 'ranks'" class="drawer">
+      <div class="drawer-head">
+        <span class="drawer-title">ESPN Preseason Rankings</span>
+        <span class="drawer-hint">Sets hostBoardOrder</span>
+      </div>
+
+      <textarea
+        v-model="ranksText"
+        class="drawer-textarea"
+        rows="4"
+        placeholder="Paste numbered list (1. Ja'Marr Chase), CSV with Player/Name column, or JSON array..."
+        aria-label="ESPN preseason rankings content"
+      ></textarea>
+
+      <p v-if="drawerError" class="drawer-error">{{ drawerError }}</p>
+
+      <div class="drawer-actions">
+        <input
+          ref="ranksFileRef"
+          type="file"
+          accept=".csv,.json,.txt"
+          class="hidden-file"
+          @change="onRanksFileChange"
+        />
+        <button type="button" class="drawer-btn" @click="triggerRanksFile">
+          Upload File
+        </button>
+        <div class="drawer-actions-right">
+          <button type="button" class="drawer-btn" @click="closeDrawer">
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="drawer-btn submit-btn"
+            @click="handleSubmitRanks"
+          >
+            Load Ranks
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.replay-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: var(--radius-lg, 8px);
+  background: var(--bg-surface, #181c25);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  overflow-x: hidden;
+}
+
+.replay-bar.is-active {
+  border-color: var(--accent-violet-border, rgba(167, 139, 250, 0.3));
+  background: linear-gradient(
+    180deg,
+    rgba(167, 139, 250, 0.06) 0%,
+    var(--bg-surface, #181c25) 100%
+  );
+}
+
+/* Collapsed inactive bar */
+.collapsed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.replay-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: var(--radius-md, 6px);
+  background: var(--bg-inset, #12161f);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  color: var(--text-secondary, #94a3b8);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.replay-launch-btn:hover,
+.replay-launch-btn.is-open {
+  color: var(--text-primary, #f1f5f9);
+  background: var(--bg-surface-hover, #1e2330);
+  border-color: var(--accent-violet-border, rgba(167, 139, 250, 0.35));
+}
+
+.launch-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-violet, #a78bfa);
+  flex-shrink: 0;
+}
+
+.ranks-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border-radius: var(--radius-md, 6px);
+  background: var(--bg-inset, #12161f);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  color: var(--text-secondary, #94a3b8);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.ranks-btn:hover,
+.ranks-btn.is-open {
+  color: var(--text-primary, #f1f5f9);
+  background: var(--bg-surface-hover, #1e2330);
+  border-color: var(--accent-sky-border, rgba(56, 189, 248, 0.35));
+}
+
+.ranks-btn.has-ranks {
+  color: var(--accent-sky, #38bdf8);
+  border-color: var(--accent-sky-border, rgba(56, 189, 248, 0.3));
+  background: var(--accent-sky-bg, rgba(56, 189, 248, 0.1));
+}
+
+.ranks-count {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(56, 189, 248, 0.18);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+/* Active Replay Bar */
+.active-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
+}
+
+.active-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.replay-badge {
+  padding: 1px 5px;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--accent-violet-bg, rgba(167, 139, 250, 0.14));
+  border: 1px solid var(--accent-violet-border, rgba(167, 139, 250, 0.3));
+  color: var(--accent-violet, #a78bfa);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.source-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-primary, #f1f5f9);
+  flex: 0 1 auto;
+}
+
+.progress-pill {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-secondary, #94a3b8);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sub-badge {
+  padding: 1px 4px;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--accent-amber-bg, rgba(251, 191, 36, 0.14));
+  border: 1px solid var(--accent-amber-border, rgba(251, 191, 36, 0.3));
+  color: var(--accent-amber, #fbbf24);
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: help;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.mini-btn {
+  padding: 2px 6px;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-inset, #12161f);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  color: var(--text-secondary, #94a3b8);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.mini-btn:hover,
+.mini-btn.is-open {
+  color: var(--text-primary, #f1f5f9);
+  border-color: var(--border-strong, rgba(255, 255, 255, 0.18));
+  background: var(--bg-surface-hover, #1e2330);
+}
+
+.mini-btn.has-ranks {
+  color: var(--accent-sky, #38bdf8);
+  border-color: var(--accent-sky-border, rgba(56, 189, 248, 0.3));
+}
+
+.mini-btn.exit-btn:hover {
+  color: var(--accent-rose, #fb7185);
+  border-color: var(--accent-rose-border, rgba(251, 113, 133, 0.35));
+  background: var(--accent-rose-bg, rgba(251, 113, 133, 0.12));
+}
+
+/* Mode Toggle Pills */
+.mode-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 2px;
+  border-radius: var(--radius-md, 6px);
+  background: var(--bg-inset, #12161f);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+}
+
+.mode-pill {
+  padding: 3px 6px;
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted, #64748b);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 120ms ease, background 120ms ease, border-color 120ms ease;
+}
+
+.mode-pill:hover {
+  color: var(--text-secondary, #94a3b8);
+}
+
+.mode-pill.active {
+  background: var(--accent-violet-bg, rgba(167, 139, 250, 0.16));
+  border-color: var(--accent-violet-border, rgba(167, 139, 250, 0.34));
+  color: #e9d5ff;
+}
+
+/* Step / Jump Action Buttons */
+.controls-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 5px;
+}
+
+.ctrl-btn {
+  padding: 4px 8px;
+  border-radius: var(--radius-md, 6px);
+  background: var(--bg-inset, #12161f);
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.12));
+  color: var(--text-primary, #f1f5f9);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.ctrl-btn:hover:not(:disabled) {
+  background: var(--bg-surface-hover, #1e2330);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.ctrl-btn.primary-ctrl {
+  background: var(--accent-sky-bg, rgba(56, 189, 248, 0.14));
+  border-color: var(--accent-sky-border, rgba(56, 189, 248, 0.34));
+  color: #bae6fd;
+}
+
+.ctrl-btn.primary-ctrl:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: var(--accent-sky, #38bdf8);
+  color: #f0f9ff;
+}
+
+.ctrl-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* On-the-clock Actual Draft Pick Callout */
+.actual-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: var(--radius-md, 6px);
+  background: var(--accent-amber-bg, rgba(251, 191, 36, 0.11));
+  border: 1px solid var(--accent-amber-border, rgba(251, 191, 36, 0.34));
+  min-width: 0;
+}
+
+.actual-info {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.actual-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent-amber, #fbbf24);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.actual-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-primary, #f1f5f9);
+}
+
+.keeper-tag {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(167, 139, 250, 0.2);
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  color: #ddd6fe;
+  font-size: 9px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.unmatched-tag {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(251, 113, 133, 0.18);
+  border: 1px solid rgba(251, 113, 133, 0.35);
+  color: #fda4af;
+  font-size: 9px;
+  font-weight: 700;
+  flex-shrink: 0;
+  cursor: help;
+}
+
+.apply-actual-btn {
+  padding: 3px 7px;
+  border-radius: var(--radius-sm, 4px);
+  background: rgba(251, 191, 36, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  color: #fef3c7;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.apply-actual-btn:hover {
+  background: rgba(251, 191, 36, 0.34);
+  border-color: var(--accent-amber, #fbbf24);
+}
+
+/* Inline Paste / Upload Drawer */
+.drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  border-radius: var(--radius-md, 6px);
+  background: var(--bg-inset, #12161f);
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.12));
+}
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.drawer-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-primary, #f1f5f9);
+}
+
+.drawer-hint {
+  font-size: 9.5px;
+  color: var(--text-muted, #64748b);
+}
+
+.drawer-input,
+.drawer-textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-canvas, #111318);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
+  color: var(--text-primary, #f1f5f9);
+  font-family: inherit;
+  font-size: 11px;
+  outline: none;
+  resize: vertical;
+}
+
+.drawer-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.drawer-input:focus,
+.drawer-textarea:focus {
+  border-color: var(--accent-sky-border, rgba(56, 189, 248, 0.45));
+}
+
+.drawer-error {
+  margin: 0;
+  font-size: 10px;
+  color: var(--accent-rose, #fb7185);
+}
+
+.drawer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.drawer-actions-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hidden-file {
+  display: none;
+}
+
+.drawer-btn {
+  padding: 3px 7px;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-surface, #181c25);
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.14));
+  color: var(--text-secondary, #94a3b8);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms ease, background 120ms ease, border-color 120ms ease;
+}
+
+.drawer-btn:hover {
+  color: var(--text-primary, #f1f5f9);
+  background: var(--bg-surface-hover, #1e2330);
+}
+
+.drawer-btn.submit-btn {
+  background: var(--accent-emerald-bg, rgba(52, 211, 153, 0.16));
+  border-color: var(--accent-emerald-border, rgba(52, 211, 153, 0.42));
+  color: #6ee7b7;
+}
+
+.drawer-btn.submit-btn:hover {
+  background: rgba(52, 211, 153, 0.26);
+  border-color: var(--accent-emerald, #34d399);
+  color: #ecfdf5;
+}
+</style>

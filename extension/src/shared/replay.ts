@@ -1,0 +1,1352 @@
+/**
+ * Historical Draft Replay Playground engine.
+ *
+ * Parses past ESPN/Sleeper draft recaps (JSON, CSV, or pasted ESPN recap text)
+ * and ESPN preseason rankings (`hostBoardOrder`), and drives deterministic
+ * step-by-step or jump-to-turn replay in either Side-by-Side Audit or
+ * Counterfactual mode.
+ */
+
+import type { Catalog, DraftState, LeagueFormat, PlayerRecord } from './generated';
+import { applyPickIdempotent, slotForPick } from './reducer';
+
+export type ReplayMode = 'audit' | 'counterfactual';
+
+export interface ReplayPickEntry {
+  pickNo: number;
+  round: number;
+  teamSlot: number;
+  playerName: string;
+  playerId: number | null;
+  isKeeper: boolean;
+}
+
+export interface ReplaySubstitution {
+  pickNo: number;
+  originalName: string;
+  substitutedName: string;
+}
+
+export interface ReplaySession {
+  active: boolean;
+  mode: ReplayMode;
+  sourceLabel: string;
+  entries: ReplayPickEntry[];
+  cursorIndex: number;
+  substitutions: Array<{
+    pickNo: number;
+    originalName: string;
+    substitutedName: string;
+  }>;
+}
+
+export interface ReplayStepResult {
+  session: ReplaySession;
+  draftState: DraftState;
+  appliedPick: ReplayPickEntry | null;
+  reachedUserTurn: boolean;
+}
+
+export interface ReplayJumpResult {
+  session: ReplaySession;
+  draftState: DraftState;
+  appliedCount: number;
+  reachedUserTurn: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Name Normalization & Catalog Matching
+// ---------------------------------------------------------------------------
+
+const TEAM_ALIASES: Record<string, string> = {
+  JAC: 'JAX',
+  WSH: 'WAS',
+  LA: 'LAR',
+  LV: 'LV',
+  OAK: 'LV',
+  SD: 'LAC',
+  STL: 'LAR',
+  ARZ: 'ARI',
+  BLT: 'BAL',
+  CLV: 'CLE',
+  HST: 'HOU',
+  GBP: 'GB',
+  KCC: 'KC',
+  NEP: 'NE',
+  NOS: 'NO',
+  SFO: 'SF',
+  TBB: 'TB',
+};
+
+const POS_CODE_MAP: Record<string, number> = {
+  QB: 0,
+  RB: 1,
+  WR: 2,
+  TE: 3,
+  K: 4,
+  PK: 4,
+  DST: 5,
+  DEF: 5,
+  'D/ST': 5,
+};
+
+const SUFFIX_RE = /\b(?:jr|sr|ii|iii|iv|v)\b\.?/gi;
+
+export function normalizePlayerName(raw: string): string {
+  return raw
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’`]/g, '')
+    .replace(SUFFIX_RE, ' ')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeTeam(raw?: string): string | null {
+  if (!raw) return null;
+  const upper = raw.trim().toUpperCase().replace(/[^A-Z]/g, '');
+  if (!upper) return null;
+  return TEAM_ALIASES[upper] ?? upper;
+}
+
+function normalizePos(raw?: string): number | null {
+  if (!raw) return null;
+  const upper = raw.trim().toUpperCase();
+  if (upper in POS_CODE_MAP) return POS_CODE_MAP[upper];
+  const letters = upper.replace(/[^A-Z/]/g, '');
+  return letters in POS_CODE_MAP ? POS_CODE_MAP[letters] : null;
+}
+
+interface CatalogMatcher {
+  byNormName: Map<string, PlayerRecord[]>;
+  byCompactName: Map<string, PlayerRecord[]>;
+  byDstTeam: Map<string, PlayerRecord>;
+  byId: Map<number, PlayerRecord>;
+  players: PlayerRecord[];
+}
+
+function buildCatalogMatcher(catalog: Catalog): CatalogMatcher {
+  const byNormName = new Map<string, PlayerRecord[]>();
+  const byCompactName = new Map<string, PlayerRecord[]>();
+  const byDstTeam = new Map<string, PlayerRecord>();
+  const byId = new Map<number, PlayerRecord>();
+
+  for (const player of catalog.players) {
+    byId.set(player.id, player);
+
+    const norm = normalizePlayerName(player.name);
+    if (norm) {
+      const list = byNormName.get(norm);
+      if (list) list.push(player);
+      else byNormName.set(norm, [player]);
+
+      const compact = norm.replace(/\s+/g, '');
+      const cList = byCompactName.get(compact);
+      if (cList) cList.push(player);
+      else byCompactName.set(compact, [player]);
+    }
+
+    if (player.pos_id === 5) {
+      const normTeam = normalizeTeam(player.team);
+      if (normTeam && !byDstTeam.has(normTeam)) {
+        byDstTeam.set(normTeam, player);
+      }
+      // Also index DST nickname without "d st" / "dst" / "defense"
+      const strippedDst = norm
+        .replace(/\b(?:d\s*st|dst|def|defense)\b/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (strippedDst && strippedDst !== norm) {
+        const list = byNormName.get(strippedDst);
+        if (list) list.push(player);
+        else byNormName.set(strippedDst, [player]);
+      }
+    }
+  }
+
+  return { byNormName, byCompactName, byDstTeam, byId, players: catalog.players };
+}
+
+function pickBestCandidate(
+  candidates: PlayerRecord[],
+  teamHint: string | null,
+  posHint: number | null
+): PlayerRecord {
+  if (candidates.length === 1) return candidates[0];
+
+  let filtered = candidates;
+  if (posHint !== null) {
+    const byPos = filtered.filter((p) => p.pos_id === posHint);
+    if (byPos.length > 0) filtered = byPos;
+  }
+  if (teamHint !== null) {
+    const byTeam = filtered.filter((p) => normalizeTeam(p.team) === teamHint);
+    if (byTeam.length > 0) filtered = byTeam;
+  }
+  if (filtered.length === 1) return filtered[0];
+
+  // Deterministic tie-break by lowest consensus ADP then ID
+  return [...filtered].sort((a, b) => a.consensus_adp - b.consensus_adp || a.id - b.id)[0];
+}
+
+function matchPlayerInCatalog(
+  matcher: CatalogMatcher,
+  rawName: string,
+  teamHintRaw?: string,
+  posHintRaw?: string
+): PlayerRecord | null {
+  const cleanedName = rawName.trim();
+  if (!cleanedName) return null;
+
+  const teamHint = normalizeTeam(teamHintRaw);
+  const posHint = normalizePos(posHintRaw);
+  const norm = normalizePlayerName(cleanedName);
+  if (!norm) return null;
+
+  // 1. Exact normalized name
+  const exact = matcher.byNormName.get(norm);
+  if (exact && exact.length > 0) {
+    return pickBestCandidate(exact, teamHint, posHint);
+  }
+
+  // 2. Compact alphanumeric name (handles A.J. vs AJ, D.K. vs DK)
+  const compact = norm.replace(/\s+/g, '');
+  const compactMatch = matcher.byCompactName.get(compact);
+  if (compactMatch && compactMatch.length > 0) {
+    return pickBestCandidate(compactMatch, teamHint, posHint);
+  }
+
+  // 3. DST special handling ("Ravens D/ST", "BAL DST", "49ers Defense")
+  const looksLikeDst =
+    posHint === 5 || /\b(?:d\/?st|def|defense)\b/i.test(cleanedName);
+  if (looksLikeDst) {
+    if (teamHint && matcher.byDstTeam.has(teamHint)) {
+      return matcher.byDstTeam.get(teamHint) ?? null;
+    }
+    const strippedDst = norm
+      .replace(/\b(?:d\s*st|dst|def|defense)\b/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (strippedDst) {
+      const dstCandidates = matcher.byNormName.get(strippedDst);
+      if (dstCandidates && dstCandidates.length > 0) {
+        return pickBestCandidate(dstCandidates, teamHint, 5);
+      }
+      const tokenTeam = normalizeTeam(strippedDst);
+      if (tokenTeam && matcher.byDstTeam.has(tokenTeam)) {
+        return matcher.byDstTeam.get(tokenTeam) ?? null;
+      }
+      const dstContains = matcher.players.filter(
+        (p) => p.pos_id === 5 && normalizePlayerName(p.name).includes(strippedDst)
+      );
+      if (dstContains.length === 1) {
+        return dstContains[0];
+      }
+    }
+  }
+
+  // 4. Token-level fallback: exact last name + first initial/prefix when unambiguous
+  const tokens = norm.split(' ').filter(Boolean);
+  if (tokens.length >= 2) {
+    const first = tokens[0];
+    const last = tokens[tokens.length - 1];
+    const fuzzyCandidates = matcher.players.filter((p) => {
+      const pTokens = normalizePlayerName(p.name).split(' ').filter(Boolean);
+      if (pTokens.length < 2) return false;
+      const pFirst = pTokens[0];
+      const pLast = pTokens[pTokens.length - 1];
+      if (pLast !== last) return false;
+      return (
+        pFirst === first ||
+        pFirst.startsWith(first) ||
+        first.startsWith(pFirst)
+      );
+    });
+    if (fuzzyCandidates.length === 1) {
+      return fuzzyCandidates[0];
+    }
+    if (fuzzyCandidates.length > 1 && (teamHint !== null || posHint !== null)) {
+      const refined = fuzzyCandidates.filter(
+        (p) =>
+          (posHint === null || p.pos_id === posHint) &&
+          (teamHint === null || normalizeTeam(p.team) === teamHint)
+      );
+      if (refined.length === 1) {
+        return refined[0];
+      }
+    }
+  }
+
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// CSV & Text Helpers
+// ---------------------------------------------------------------------------
+
+function stripBom(text: string): string {
+  return text.replace(/^\uFEFF/, '');
+}
+
+function parseCsvRows(text: string, delimiter = ','): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else if (ch === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+
+  return rows.filter((r) => r.some((cell) => cell.trim().length > 0));
+}
+
+function parseBoolFlag(val: unknown): boolean {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'number') return val !== 0;
+  if (typeof val === 'string') {
+    const norm = val.trim().toLowerCase();
+    return norm === 'true' || norm === '1' || norm === 'yes' || norm === 'y' || norm === 'k' || norm === 'keeper';
+  }
+  return false;
+}
+
+function parsePositiveInt(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    const n = Math.floor(val);
+    return n >= 0 ? n : null;
+  }
+  if (typeof val === 'string') {
+    const cleaned = val.trim().replace(/^#/, '');
+    if (!/^\d+$/.test(cleaned)) return null;
+    const n = Number.parseInt(cleaned, 10);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+interface ExtractedPlayerSpec {
+  playerName: string;
+  teamHint?: string;
+  posHint?: string;
+  isKeeper: boolean;
+}
+
+/**
+ * Strips inline ESPN/Sleeper suffixes like `, Atl RB`, `(CIN - WR)`, `[K]`, `(K)`, `Keeper`
+ * from a player cell or recap fragment while preserving team/pos hints.
+ */
+function extractPlayerSpec(raw: string): ExtractedPlayerSpec {
+  let working = raw.trim();
+  let isKeeper = false;
+  let teamHint: string | undefined;
+  let posHint: string | undefined;
+
+  // Detect and strip keeper markers
+  if (/(?:\(\s*k(?:eeper)?\s*\)|\[\s*k(?:eeper)?\s*\]|\bkeeper\b|\bkept\b|★)/i.test(working)) {
+    isKeeper = true;
+    working = working
+      .replace(/(?:\(\s*k(?:eeper)?\s*\)|\[\s*k(?:eeper)?\s*\]|\bkeeper\b|\bkept\b|★)/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  // Strip ESPN injury tags appended directly (e.g. "Q", "IR", "O", "SSPD") after position
+  // Pattern 1: "Bijan Robinson, Atl RB" or "Ravens D/ST, Bal D/ST"
+  const commaMatch = working.match(
+    /^(.+?),\s*([A-Za-z]{2,4})\s+(QB|RB|WR|TE|K|PK|DST|DEF|D\/ST)(?:\b.*)?$/i
+  );
+  if (commaMatch) {
+    working = commaMatch[1].trim();
+    teamHint = commaMatch[2].trim();
+    posHint = commaMatch[3].trim();
+  } else {
+    // Pattern 2: "Ja'Marr Chase (CIN - WR)" or "Ja'Marr Chase (WR, CIN)" or "Ja'Marr Chase (CIN WR)"
+    const parenMatch = working.match(
+      /^(.+?)\s*\(\s*([A-Za-z/]{1,4})\s*[-,/\s]+\s*([A-Za-z/]{1,4})\s*\)\s*$/i
+    );
+    if (parenMatch) {
+      const a = parenMatch[2].trim();
+      const b = parenMatch[3].trim();
+      if (normalizePos(b) !== null) {
+        working = parenMatch[1].trim();
+        teamHint = a;
+        posHint = b;
+      } else if (normalizePos(a) !== null) {
+        working = parenMatch[1].trim();
+        posHint = a;
+        teamHint = b;
+      }
+    } else {
+      // Pattern 3: "Bijan Robinson - ATL - RB" or "Bijan Robinson - RB"
+      const dashMatch = working.match(
+        /^(.+?)\s+[-–—]\s+(?:([A-Za-z]{2,4})\s*[-–—,\s]+\s*)?(QB|RB|WR|TE|K|PK|DST|DEF|D\/ST)\s*$/i
+      );
+      if (dashMatch) {
+        working = dashMatch[1].trim();
+        if (dashMatch[2]) teamHint = dashMatch[2].trim();
+        posHint = dashMatch[3].trim();
+      }
+    }
+  }
+
+  // Strip trailing standalone team + pos if separated by space at end (e.g. "Bijan Robinson ATL RB")
+  if (!posHint) {
+    const trailingPosMatch = working.match(
+      /^(.+?)\s+([A-Z]{2,3})\s+(QB|RB|WR|TE|K|PK|DST|DEF|D\/ST)$/
+    );
+    if (trailingPosMatch) {
+      working = trailingPosMatch[1].trim();
+      teamHint = trailingPosMatch[2];
+      posHint = trailingPosMatch[3];
+    }
+  }
+
+  return {
+    playerName: working.replace(/\s+/g, ' ').trim(),
+    teamHint,
+    posHint,
+    isKeeper,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 1. Draft Recap Parser (JSON / CSV / Pasted ESPN Draft Recap)
+// ---------------------------------------------------------------------------
+
+interface RawRecapItem {
+  pickNo: number;
+  round: number;
+  rawTeamSlot: number | null;
+  playerName: string;
+  teamHint?: string;
+  posHint?: string;
+  explicitPlayerId: number | null;
+  isKeeper: boolean;
+}
+
+function finalizeRecapItems(
+  items: RawRecapItem[],
+  matcher: CatalogMatcher,
+  numTeams: number
+): ReplayPickEntry[] {
+  if (items.length === 0) return [];
+
+  // Detect whether explicit numeric teamSlots look 1-indexed (all in 1..numTeams, none is 0)
+  const explicitSlots = items
+    .map((it) => it.rawTeamSlot)
+    .filter((s): s is number => s !== null);
+  const pickOneItem = items.find((it) => it.pickNo === 1);
+  const looksOneIndexed =
+    explicitSlots.length > 0 &&
+    explicitSlots.every((s) => s >= 1 && s <= numTeams) &&
+    !explicitSlots.includes(0) &&
+    (explicitSlots.includes(numTeams) || pickOneItem?.rawTeamSlot === 1);
+
+  const byPickNo = new Map<number, ReplayPickEntry>();
+
+  for (const item of items) {
+    if (item.pickNo < 1) continue;
+    if (byPickNo.has(item.pickNo)) continue;
+
+    const snake = slotForPick(item.pickNo - 1, numTeams, true, false);
+    const round = item.round >= 1 ? item.round : snake.round0 + 1;
+
+    let teamSlot = snake.teamSlot;
+    if (item.rawTeamSlot !== null) {
+      const adjusted = looksOneIndexed ? item.rawTeamSlot - 1 : item.rawTeamSlot;
+      if (adjusted >= 0 && adjusted < numTeams) {
+        teamSlot = adjusted;
+      }
+    }
+
+    let matched: PlayerRecord | null = null;
+    if (item.explicitPlayerId !== null && matcher.byId.has(item.explicitPlayerId)) {
+      matched = matcher.byId.get(item.explicitPlayerId) ?? null;
+    }
+    if (!matched) {
+      matched = matchPlayerInCatalog(matcher, item.playerName, item.teamHint, item.posHint);
+    }
+
+    byPickNo.set(item.pickNo, {
+      pickNo: item.pickNo,
+      round,
+      teamSlot,
+      playerName: matched ? matched.name : item.playerName,
+      playerId: matched ? matched.id : null,
+      isKeeper: item.isKeeper,
+    });
+  }
+
+  return Array.from(byPickNo.values()).sort((a, b) => a.pickNo - b.pickNo);
+}
+
+function tryParseJsonRecap(
+  cleaned: string,
+  matcher: CatalogMatcher,
+  numTeams: number
+): ReplayPickEntry[] | null {
+  if (!cleaned.startsWith('[') && !cleaned.startsWith('{')) return null;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+
+  let arr: unknown[] | null = null;
+  if (Array.isArray(parsed)) {
+    arr = parsed;
+  } else if (parsed && typeof parsed === 'object') {
+    const obj = parsed as Record<string, unknown>;
+    if (Array.isArray(obj.picks)) arr = obj.picks;
+    else if (Array.isArray(obj.entries)) arr = obj.entries;
+    else if (Array.isArray(obj.recap)) arr = obj.recap;
+  }
+
+  if (!arr || arr.length === 0) return [];
+
+  const items: RawRecapItem[] = [];
+  for (let i = 0; i < arr.length; i++) {
+    const raw = arr[i];
+    if (!raw || typeof raw !== 'object') continue;
+    const rec = raw as Record<string, unknown>;
+
+    const rawNameVal =
+      rec.playerName ?? rec.player_name ?? rec.player ?? rec.name ?? '';
+    const rawNameStr = typeof rawNameVal === 'string' ? rawNameVal.trim() : '';
+    const explicitId = parsePositiveInt(rec.playerId ?? rec.player_id);
+
+    if (!rawNameStr && explicitId === null) continue;
+
+    const spec = extractPlayerSpec(rawNameStr);
+    const pickNo =
+      parsePositiveInt(rec.pickNo ?? rec.pick_no ?? rec.pick ?? rec.overall) ??
+      i + 1;
+    const round =
+      parsePositiveInt(rec.round ?? rec.rd) ??
+      Math.floor((Math.max(1, pickNo) - 1) / numTeams) + 1;
+    const rawTeamSlot = parsePositiveInt(
+      rec.teamSlot ?? rec.team_slot ?? rec.slot ?? rec.teamIndex
+    );
+    const isKeeper =
+      spec.isKeeper || parseBoolFlag(rec.isKeeper ?? rec.is_keeper ?? rec.keeper);
+
+    items.push({
+      pickNo: Math.max(1, pickNo),
+      round: Math.max(1, round),
+      rawTeamSlot,
+      playerName: spec.playerName || matcher.byId.get(explicitId ?? -1)?.name || 'Unknown',
+      teamHint: spec.teamHint ?? (typeof rec.team === 'string' ? rec.team : undefined),
+      posHint: spec.posHint ?? (typeof rec.pos === 'string' ? rec.pos : undefined),
+      explicitPlayerId: explicitId,
+      isKeeper,
+    });
+  }
+
+  return finalizeRecapItems(items, matcher, numTeams);
+}
+
+const HEADER_PLAYER_KEYS = new Set([
+  'playername',
+  'player_name',
+  'player',
+  'name',
+  'selection',
+]);
+const HEADER_PICK_KEYS = new Set([
+  'pickno',
+  'pick_no',
+  'pick',
+  'overall',
+  'overallpick',
+  'overall_pick',
+  'no',
+  '#',
+]);
+const HEADER_ROUND_KEYS = new Set(['round', 'rd', 'rnd']);
+const HEADER_TEAM_KEYS = new Set([
+  'teamslot',
+  'team_slot',
+  'slot',
+  'team',
+  'owner',
+  'manager',
+  'franchise',
+  'draftslot',
+  'draft_slot',
+]);
+const HEADER_KEEPER_KEYS = new Set([
+  'iskeeper',
+  'is_keeper',
+  'keeper',
+  'kept',
+  'k',
+]);
+const HEADER_POS_KEYS = new Set(['pos', 'position']);
+const HEADER_NFL_TEAM_KEYS = new Set(['nflteam', 'nfl_team', 'proteam', 'pro_team']);
+
+function normalizeHeaderKey(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+}
+
+function tryParseCsvRecap(
+  cleaned: string,
+  matcher: CatalogMatcher,
+  numTeams: number
+): ReplayPickEntry[] | null {
+  const firstLine = cleaned.split(/\r?\n/, 1)[0] ?? '';
+  if (!firstLine.includes(',') && !firstLine.includes('\t')) return null;
+
+  const delimiter =
+    firstLine.includes('\t') && !firstLine.includes(',') ? '\t' : ',';
+  const rows = parseCsvRows(cleaned, delimiter);
+  if (rows.length < 2) return null;
+
+  const headers = rows[0].map((h) => normalizeHeaderKey(h));
+  const findCol = (allowed: Set<string>): number =>
+    headers.findIndex((h) => allowed.has(h));
+
+  const playerCol = findCol(HEADER_PLAYER_KEYS);
+  if (playerCol < 0) return null;
+
+  const pickCol = findCol(HEADER_PICK_KEYS);
+  const roundCol = findCol(HEADER_ROUND_KEYS);
+  const teamCol = findCol(HEADER_TEAM_KEYS);
+  const keeperCol = findCol(HEADER_KEEPER_KEYS);
+  const posCol = findCol(HEADER_POS_KEYS);
+  const nflTeamCol = findCol(HEADER_NFL_TEAM_KEYS);
+
+  const items: RawRecapItem[] = [];
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    const rawPlayer = (row[playerCol] ?? '').trim();
+    if (!rawPlayer) continue;
+
+    const spec = extractPlayerSpec(rawPlayer);
+    if (!spec.playerName) continue;
+
+    const pickNo =
+      (pickCol >= 0 ? parsePositiveInt(row[pickCol]) : null) ?? items.length + 1;
+    const round =
+      (roundCol >= 0 ? parsePositiveInt(row[roundCol]) : null) ??
+      Math.floor((Math.max(1, pickNo) - 1) / numTeams) + 1;
+    const rawTeamSlot = teamCol >= 0 ? parsePositiveInt(row[teamCol]) : null;
+    const isKeeper =
+      spec.isKeeper || (keeperCol >= 0 && parseBoolFlag(row[keeperCol]));
+    const posHint =
+      spec.posHint ?? (posCol >= 0 && row[posCol]?.trim() ? row[posCol].trim() : undefined);
+    const teamHint =
+      spec.teamHint ??
+      (nflTeamCol >= 0 && row[nflTeamCol]?.trim() ? row[nflTeamCol].trim() : undefined);
+
+    items.push({
+      pickNo: Math.max(1, pickNo),
+      round: Math.max(1, round),
+      rawTeamSlot,
+      playerName: spec.playerName,
+      teamHint,
+      posHint,
+      explicitPlayerId: null,
+      isKeeper,
+    });
+  }
+
+  return finalizeRecapItems(items, matcher, numTeams);
+}
+
+function parseEspnRecapLines(
+  cleaned: string,
+  matcher: CatalogMatcher,
+  numTeams: number
+): ReplayPickEntry[] {
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+
+  const items: RawRecapItem[] = [];
+  let currentRound = 0;
+  let inRoundIdx = 0;
+
+  for (const line of lines) {
+    // Round header line: "Round 1", "ROUND 2", "Rd 3"
+    const roundHeader = line.match(/^(?:round|rd)\s+(\d+)\b/i);
+    if (roundHeader && line.length <= 24) {
+      currentRound = Number.parseInt(roundHeader[1], 10);
+      inRoundIdx = 0;
+      continue;
+    }
+
+    // Skip table header noise
+    if (/^(?:no\.?|pick|#|overall)\s+(?:player|selection)/i.test(line)) {
+      continue;
+    }
+    if (/^[-=_]{3,}$/.test(line)) {
+      continue;
+    }
+
+    let pickNo: number | null = null;
+    let remainder = line;
+
+    // Format A: "1.01 Bijan Robinson, Atl RB  Team Name" or "R1 P1 ..."
+    const rdPkMatch = remainder.match(/^(\d+)\.(\d{1,2})\s+(.+)$/);
+    if (rdPkMatch) {
+      const rd = Number.parseInt(rdPkMatch[1], 10);
+      const pkInRd = Number.parseInt(rdPkMatch[2], 10);
+      if (rd >= 1 && pkInRd >= 1 && pkInRd <= numTeams) {
+        currentRound = rd;
+        pickNo = (rd - 1) * numTeams + pkInRd;
+        remainder = rdPkMatch[3].trim();
+      }
+    }
+
+    // Format B: "1. Ja'Marr Chase..." or "(1) Bijan Robinson..." or "1\tBijan Robinson..." or "1  Bijan Robinson..."
+    if (pickNo === null) {
+      const leadNumMatch = remainder.match(/^(?:\(?#?(\d{1,3})\)?[.):]?)\s+(.+)$/);
+      if (leadNumMatch) {
+        const parsedNum = Number.parseInt(leadNumMatch[1], 10);
+        if (parsedNum >= 1 && parsedNum <= 512) {
+          // If inside a Round header and the number resets to 1..numTeams while we're in round > 1
+          if (currentRound > 1 && parsedNum <= numTeams && items.length >= numTeams) {
+            pickNo = (currentRound - 1) * numTeams + parsedNum;
+          } else {
+            pickNo = parsedNum;
+          }
+          remainder = leadNumMatch[2].trim();
+        }
+      }
+    }
+
+    // Split off trailing fantasy team name column (tab or 2+ spaces or em-dash separator)
+    // Example: "Bijan Robinson, Atl RB  Greg's Team" -> "Bijan Robinson, Atl RB"
+    let playerFragment = remainder;
+    let lineIsKeeper = false;
+
+    const hasKeeperToken = (col: string): boolean =>
+      /^(?:k|keeper|kept|true)$/i.test(col) ||
+      /(?:\(\s*k(?:eeper)?\s*\)|\[\s*k(?:eeper)?\s*\]|\bkeeper\b|\bkept\b|★)/i.test(col);
+
+    if (/\t/.test(remainder)) {
+      const cols = remainder.split(/\t+/).map((c) => c.trim()).filter(Boolean);
+      if (cols.length > 0) {
+        playerFragment = cols[0];
+        if (cols.slice(1).some(hasKeeperToken)) {
+          lineIsKeeper = true;
+        }
+      }
+    } else if (/\s{2,}/.test(remainder)) {
+      const cols = remainder.split(/\s{2,}/).map((c) => c.trim()).filter(Boolean);
+      if (cols.length > 0) {
+        playerFragment = cols[0];
+        if (cols.slice(1).some(hasKeeperToken)) {
+          lineIsKeeper = true;
+        }
+      }
+    } else {
+      // Handle "Bijan Robinson, Atl RB Team Name" where only single space separates POS from Team Name
+      const inlineEspn = remainder.match(
+        /^(.+?,\s*[A-Za-z]{2,4}\s+(?:QB|RB|WR|TE|K|PK|DST|DEF|D\/ST))(?:\s+.*)?$/i
+      );
+      if (inlineEspn) {
+        playerFragment = inlineEspn[1].trim();
+        const trailing = remainder.slice(inlineEspn[1].length);
+        if (/(?:\(\s*k(?:eeper)?\s*\)|\bkeeper\b|\bkept\b)/i.test(trailing)) {
+          lineIsKeeper = true;
+        }
+      }
+    }
+
+    const spec = extractPlayerSpec(playerFragment);
+    if (!spec.playerName) continue;
+
+    inRoundIdx += 1;
+    const resolvedPickNo =
+      pickNo ??
+      (currentRound >= 1
+        ? (currentRound - 1) * numTeams + inRoundIdx
+        : items.length + 1);
+    const resolvedRound =
+      currentRound >= 1
+        ? Math.floor((resolvedPickNo - 1) / numTeams) + 1
+        : Math.floor((resolvedPickNo - 1) / numTeams) + 1;
+
+    items.push({
+      pickNo: resolvedPickNo,
+      round: resolvedRound,
+      rawTeamSlot: null,
+      playerName: spec.playerName,
+      teamHint: spec.teamHint,
+      posHint: spec.posHint,
+      explicitPlayerId: null,
+      isKeeper: spec.isKeeper || lineIsKeeper,
+    });
+  }
+
+  return finalizeRecapItems(items, matcher, numTeams);
+}
+
+/**
+ * Parses a past ESPN/Sleeper draft recap from JSON, CSV, or pasted ESPN Draft Recap text
+ * into ordered `ReplayPickEntry[]` matched against `catalog.players`.
+ */
+export function parseDraftRecap(
+  rawText: string,
+  catalog: Catalog,
+  numTeams: number
+): ReplayPickEntry[] {
+  const cleaned = stripBom(rawText).trim();
+  if (!cleaned) return [];
+
+  const teams = Math.max(1, Math.floor(numTeams || 12));
+  const matcher = buildCatalogMatcher(catalog);
+
+  const fromJson = tryParseJsonRecap(cleaned, matcher, teams);
+  if (fromJson !== null) return fromJson;
+
+  const fromCsv = tryParseCsvRecap(cleaned, matcher, teams);
+  if (fromCsv !== null) return fromCsv;
+
+  return parseEspnRecapLines(cleaned, matcher, teams);
+}
+
+// ---------------------------------------------------------------------------
+// 2. ESPN Preseason Host Rankings Parser -> hostBoardOrder: number[]
+// ---------------------------------------------------------------------------
+
+function appendRemainingByAdp(orderedIds: number[], catalog: Catalog): number[] {
+  const seen = new Set<number>(orderedIds);
+  const remaining = catalog.players
+    .filter((p) => !seen.has(p.id))
+    .sort((a, b) => a.consensus_adp - b.consensus_adp || a.id - b.id);
+
+  const result = [...orderedIds];
+  for (const p of remaining) {
+    result.push(p.id);
+  }
+  return result;
+}
+
+function tryParseJsonHostRankings(
+  cleaned: string,
+  matcher: CatalogMatcher
+): number[] | null {
+  if (!cleaned.startsWith('[') && !cleaned.startsWith('{')) return null;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+
+  let arr: unknown[] | null = null;
+  if (Array.isArray(parsed)) {
+    arr = parsed;
+  } else if (parsed && typeof parsed === 'object') {
+    const obj = parsed as Record<string, unknown>;
+    if (Array.isArray(obj.hostBoardOrder)) arr = obj.hostBoardOrder;
+    else if (Array.isArray(obj.rankings)) arr = obj.rankings;
+    else if (Array.isArray(obj.players)) arr = obj.players;
+  }
+
+  if (!arr) return null;
+
+  const ordered: number[] = [];
+  const seen = new Set<number>();
+  const pushId = (id: number | null) => {
+    if (id !== null && matcher.byId.has(id) && !seen.has(id)) {
+      seen.add(id);
+      ordered.push(id);
+    }
+  };
+
+  for (const item of arr) {
+    if (typeof item === 'number' && Number.isInteger(item)) {
+      pushId(item);
+    } else if (typeof item === 'string') {
+      const spec = extractPlayerSpec(item);
+      const matched = matchPlayerInCatalog(
+        matcher,
+        spec.playerName,
+        spec.teamHint,
+        spec.posHint
+      );
+      pushId(matched ? matched.id : null);
+    } else if (item && typeof item === 'object') {
+      const rec = item as Record<string, unknown>;
+      const explicitId = parsePositiveInt(rec.playerId ?? rec.player_id ?? rec.id);
+      if (explicitId !== null && matcher.byId.has(explicitId)) {
+        pushId(explicitId);
+        continue;
+      }
+      const rawName = rec.playerName ?? rec.player_name ?? rec.player ?? rec.name;
+      if (typeof rawName === 'string' && rawName.trim()) {
+        const spec = extractPlayerSpec(rawName);
+        const matched = matchPlayerInCatalog(
+          matcher,
+          spec.playerName,
+          spec.teamHint ?? (typeof rec.team === 'string' ? rec.team : undefined),
+          spec.posHint ?? (typeof rec.pos === 'string' ? rec.pos : undefined)
+        );
+        pushId(matched ? matched.id : null);
+      }
+    }
+  }
+
+  return ordered;
+}
+
+const RANK_HEADER_KEYS = new Set([
+  'rank',
+  'rk',
+  'espn_rank',
+  'espnrank',
+  'overall',
+  '#',
+  'no',
+]);
+
+function tryParseCsvHostRankings(
+  cleaned: string,
+  matcher: CatalogMatcher
+): number[] | null {
+  const firstLine = cleaned.split(/\r?\n/, 1)[0] ?? '';
+  if (!firstLine.includes(',') && !firstLine.includes('\t')) return null;
+
+  const delimiter =
+    firstLine.includes('\t') && !firstLine.includes(',') ? '\t' : ',';
+  const rows = parseCsvRows(cleaned, delimiter);
+  if (rows.length < 2) return null;
+
+  const headers = rows[0].map((h) => normalizeHeaderKey(h));
+  const playerCol = headers.findIndex((h) => HEADER_PLAYER_KEYS.has(h));
+  if (playerCol < 0) return null;
+
+  const rankCol = headers.findIndex((h) => RANK_HEADER_KEYS.has(h));
+  const posCol = headers.findIndex((h) => HEADER_POS_KEYS.has(h));
+  const teamCol = headers.findIndex(
+    (h) => HEADER_NFL_TEAM_KEYS.has(h) || h === 'team'
+  );
+
+  const entries: Array<{ rank: number; rowIdx: number; playerId: number }> = [];
+  const seen = new Set<number>();
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    const rawName = (row[playerCol] ?? '').trim();
+    if (!rawName) continue;
+
+    const spec = extractPlayerSpec(rawName);
+    const matched = matchPlayerInCatalog(
+      matcher,
+      spec.playerName,
+      spec.teamHint ?? (teamCol >= 0 ? row[teamCol] : undefined),
+      spec.posHint ?? (posCol >= 0 ? row[posCol] : undefined)
+    );
+    if (!matched || seen.has(matched.id)) continue;
+
+    seen.add(matched.id);
+    const parsedRank = rankCol >= 0 ? parsePositiveInt(row[rankCol]) : null;
+    entries.push({
+      rank: parsedRank ?? i,
+      rowIdx: i,
+      playerId: matched.id,
+    });
+  }
+
+  entries.sort((a, b) => a.rank - b.rank || a.rowIdx - b.rowIdx);
+  return entries.map((e) => e.playerId);
+}
+
+function parsePlainHostRankingLines(
+  cleaned: string,
+  matcher: CatalogMatcher
+): number[] {
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+
+  const ordered: number[] = [];
+  const seen = new Set<number>();
+
+  for (const line of lines) {
+    if (/^(?:rank|rk|espn\s+.*rankings?|[-=_]{3,})/i.test(line)) continue;
+
+    // Strip leading rank number: "1. Ja'Marr Chase", "2) Bijan Robinson", "3 - Saquon Barkley", "4\tJustin Jefferson"
+    const stripped = line
+      .replace(/^(?:\(?#?\d{1,3}\)?[.):\-\s]+)\s*/, '')
+      .trim();
+    if (!stripped) continue;
+
+    // If tab or 2+ spaces separate columns, take first text column
+    const fragment = stripped.split(/\t+|\s{2,}/)[0]?.trim() ?? stripped;
+    const spec = extractPlayerSpec(fragment);
+    if (!spec.playerName) continue;
+
+    const matched = matchPlayerInCatalog(
+      matcher,
+      spec.playerName,
+      spec.teamHint,
+      spec.posHint
+    );
+    if (matched && !seen.has(matched.id)) {
+      seen.add(matched.id);
+      ordered.push(matched.id);
+    }
+  }
+
+  return ordered;
+}
+
+/**
+ * Parses ESPN preseason PPR rankings (JSON array, CSV with Player/Name column,
+ * or newline-separated numbered list) into `hostBoardOrder: number[]`, appending
+ * any remaining catalog players in `consensus_adp` order.
+ */
+export function parseEspnHostRankings(
+  rawText: string,
+  catalog: Catalog
+): number[] {
+  const cleaned = stripBom(rawText).trim();
+  if (!cleaned) {
+    return appendRemainingByAdp([], catalog);
+  }
+
+  const matcher = buildCatalogMatcher(catalog);
+
+  const fromJson = tryParseJsonHostRankings(cleaned, matcher);
+  if (fromJson !== null) {
+    return appendRemainingByAdp(fromJson, catalog);
+  }
+
+  const fromCsv = tryParseCsvHostRankings(cleaned, matcher);
+  if (fromCsv !== null) {
+    return appendRemainingByAdp(fromCsv, catalog);
+  }
+
+  const fromLines = parsePlainHostRankingLines(cleaned, matcher);
+  return appendRemainingByAdp(fromLines, catalog);
+}
+
+// ---------------------------------------------------------------------------
+// 3. Replay Session Helpers & Stepping Engine
+// ---------------------------------------------------------------------------
+
+export function createReplaySession(
+  entries: ReplayPickEntry[],
+  sourceLabel: string,
+  mode: ReplayMode = 'audit'
+): ReplaySession {
+  return {
+    active: entries.length > 0,
+    mode,
+    sourceLabel: sourceLabel.trim() || 'Draft Recap',
+    entries: [...entries],
+    cursorIndex: 0,
+    substitutions: [],
+  };
+}
+
+/**
+ * Advances `cursorIndex` past any replay entries whose `pickNo` has already been
+ * applied to `draftState.picks` (for example, right after the user clicks `My Pick`
+ * on a Copilot recommendation card during a counterfactual branch).
+ */
+function advanceCursorPastRecorded(
+  session: ReplaySession,
+  draftState: DraftState
+): number {
+  const recordedPickNos = new Set<number>(draftState.picks.map((p) => p.pickNo));
+  let idx = Math.max(0, Math.min(session.cursorIndex, session.entries.length));
+  while (idx < session.entries.length && recordedPickNos.has(session.entries[idx].pickNo)) {
+    idx += 1;
+  }
+  return idx;
+}
+
+function collectDraftedPlayerIds(
+  draftState: DraftState,
+  league: LeagueFormat,
+  excludeKeeperPlayerId: number | null
+): Set<number> {
+  const drafted = new Set<number>();
+  for (const p of draftState.picks) {
+    if (p.playerId !== null) {
+      drafted.add(p.playerId);
+    }
+  }
+  for (const k of league.keepers) {
+    if (k.player_id !== null && k.player_id !== excludeKeeperPlayerId) {
+      drafted.add(k.player_id);
+    }
+  }
+  return drafted;
+}
+
+function findHighestRankedAvailable(
+  draftState: DraftState,
+  catalog: Catalog,
+  draftedIds: Set<number>
+): PlayerRecord | null {
+  const byId = new Map<number, PlayerRecord>();
+  for (const p of catalog.players) {
+    byId.set(p.id, p);
+  }
+
+  // 1. Prefer live/imported hostBoardOrder
+  for (const pid of draftState.hostBoardOrder) {
+    if (!draftedIds.has(pid)) {
+      const player = byId.get(pid);
+      if (player) return player;
+    }
+  }
+
+  // 2. Fallback to consensus_adp ascending
+  let best: PlayerRecord | null = null;
+  for (const p of catalog.players) {
+    if (draftedIds.has(p.id)) continue;
+    if (
+      best === null ||
+      p.consensus_adp < best.consensus_adp ||
+      (p.consensus_adp === best.consensus_adp && p.id < best.id)
+    ) {
+      best = p;
+    }
+  }
+  return best;
+}
+
+/**
+ * Returns the historical `ReplayPickEntry` at the current replay cursor when
+ * it belongs to `draftState.userSlot`, or `null` otherwise.
+ */
+export function getActualUserPickAtCurrentTurn(
+  session: ReplaySession,
+  draftState: DraftState
+): ReplayPickEntry | null {
+  if (!session.active || session.entries.length === 0) return null;
+  const idx = advanceCursorPastRecorded(session, draftState);
+  const entry = session.entries[idx];
+  if (!entry) return null;
+  return entry.teamSlot === draftState.userSlot ? entry : null;
+}
+
+/**
+ * Steps the replay forward by one historical pick.
+ *
+ * - `'audit'`: applies the historical pick verbatim via `applyPickIdempotent`.
+ * - `'counterfactual'`: if an opponent's historical `playerId` was already drafted
+ *   (e.g., sniped by the user's counterfactual pick), automatically substitutes
+ *   the highest-ranked available player by `draftState.hostBoardOrder` (or
+ *   `consensus_adp`) and records it in `session.substitutions`.
+ */
+export function stepReplayOnePick(
+  session: ReplaySession,
+  draftState: DraftState,
+  league: LeagueFormat,
+  catalog: Catalog
+): ReplayStepResult {
+  if (!session.active || session.entries.length === 0) {
+    return {
+      session,
+      draftState,
+      appliedPick: null,
+      reachedUserTurn: false,
+    };
+  }
+
+  const idx = advanceCursorPastRecorded(session, draftState);
+  if (idx >= session.entries.length) {
+    const syncedSession: ReplaySession =
+      idx === session.cursorIndex ? session : { ...session, cursorIndex: idx };
+    return {
+      session: syncedSession,
+      draftState,
+      appliedPick: null,
+      reachedUserTurn: false,
+    };
+  }
+
+  const entry = session.entries[idx];
+  let nextDraftState = draftState;
+  let nextSubstitutions = session.substitutions;
+  let appliedPick: ReplayPickEntry = entry;
+
+  if (session.mode === 'audit') {
+    nextDraftState = applyPickIdempotent(draftState, {
+      pickNo: entry.pickNo,
+      round: entry.round,
+      teamSlot: entry.teamSlot,
+      playerId: entry.playerId,
+      isKeeper: entry.isKeeper,
+    });
+  } else {
+    // Counterfactual mode
+    const draftedIds = collectDraftedPlayerIds(
+      draftState,
+      league,
+      entry.isKeeper ? entry.playerId : null
+    );
+    const isOpponentPick = entry.teamSlot !== draftState.userSlot;
+    const isSniped = entry.playerId !== null && draftedIds.has(entry.playerId);
+
+    if (isOpponentPick && isSniped) {
+      const substitute = findHighestRankedAvailable(draftState, catalog, draftedIds);
+      const subId = substitute ? substitute.id : null;
+      const subName = substitute ? substitute.name : 'Unmatched (Auto)';
+
+      nextDraftState = applyPickIdempotent(draftState, {
+        pickNo: entry.pickNo,
+        round: entry.round,
+        teamSlot: entry.teamSlot,
+        playerId: subId,
+        isKeeper: entry.isKeeper,
+      });
+
+      nextSubstitutions = [
+        ...session.substitutions,
+        {
+          pickNo: entry.pickNo,
+          originalName: entry.playerName,
+          substitutedName: subName,
+        },
+      ];
+
+      appliedPick = {
+        ...entry,
+        playerId: subId,
+        playerName: subName,
+      };
+    } else {
+      nextDraftState = applyPickIdempotent(draftState, {
+        pickNo: entry.pickNo,
+        round: entry.round,
+        teamSlot: entry.teamSlot,
+        playerId: entry.playerId,
+        isKeeper: entry.isKeeper,
+      });
+    }
+  }
+
+  const nextCursor = idx + 1;
+  const nextSession: ReplaySession = {
+    ...session,
+    cursorIndex: nextCursor,
+    substitutions: nextSubstitutions,
+  };
+
+  const upcomingIdx = advanceCursorPastRecorded(nextSession, nextDraftState);
+  const upcomingEntry = nextSession.entries[upcomingIdx];
+  const reachedUserTurn =
+    upcomingEntry !== undefined && upcomingEntry.teamSlot === nextDraftState.userSlot;
+
+  return {
+    session:
+      upcomingIdx === nextSession.cursorIndex
+        ? nextSession
+        : { ...nextSession, cursorIndex: upcomingIdx },
+    draftState: nextDraftState,
+    appliedPick,
+    reachedUserTurn,
+  };
+}
+
+/**
+ * Advances opponent picks until the next pick belongs to `draftState.userSlot`,
+ * stopping BEFORE applying the user's turn so Copilot's Top 3 can be compared
+ * side-by-side against `getActualUserPickAtCurrentTurn(session, draftState)`.
+ */
+export function jumpReplayToUserTurn(
+  session: ReplaySession,
+  draftState: DraftState,
+  league: LeagueFormat,
+  catalog: Catalog
+): ReplayJumpResult {
+  if (!session.active || session.entries.length === 0) {
+    return {
+      session,
+      draftState,
+      appliedCount: 0,
+      reachedUserTurn: false,
+    };
+  }
+
+  const startIdx = advanceCursorPastRecorded(session, draftState);
+  let curSession: ReplaySession =
+    startIdx === session.cursorIndex ? session : { ...session, cursorIndex: startIdx };
+  let curState = draftState;
+  let appliedCount = 0;
+
+  while (curSession.cursorIndex < curSession.entries.length) {
+    const nextEntry = curSession.entries[curSession.cursorIndex];
+    if (nextEntry.teamSlot === curState.userSlot) {
+      return {
+        session: curSession,
+        draftState: curState,
+        appliedCount,
+        reachedUserTurn: true,
+      };
+    }
+
+    const prevCursor = curSession.cursorIndex;
+    const step = stepReplayOnePick(curSession, curState, league, catalog);
+    curSession = step.session;
+    curState = step.draftState;
+    if (step.appliedPick !== null) {
+      appliedCount += 1;
+    }
+
+    if (curSession.cursorIndex <= prevCursor) {
+      break;
+    }
+  }
+
+  const finalEntry = curSession.entries[curSession.cursorIndex];
+  return {
+    session: curSession,
+    draftState: curState,
+    appliedCount,
+    reachedUserTurn:
+      finalEntry !== undefined && finalEntry.teamSlot === curState.userSlot,
+  };
+}
