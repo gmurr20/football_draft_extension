@@ -105,10 +105,10 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 
 <style scoped>
 .recent-panel {
-  background: #181c25;
+  background: var(--bg-surface);
   border: 1px solid #262c3a;
   border-radius: 10px;
-  color: #f1f5f9;
+  color: var(--text-primary);
   overflow: hidden;
 }
 
@@ -142,7 +142,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 
 .chevron {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   display: inline-block;
   transition: transform 0.14s ease;
 }
@@ -154,18 +154,18 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 .drawer-title {
   font-size: 12px;
   font-weight: 700;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .count-num {
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .latest-preview {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -174,7 +174,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 }
 
 .empty-preview {
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 .drawer-body {
@@ -185,7 +185,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 
 .empty-state {
   font-size: 11px;
-  color: #64748b;
+  color: var(--text-muted);
   padding: 4px 2px;
 }
 
@@ -201,7 +201,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
   gap: 5px;
   padding: 4px 6px;
   border-radius: 6px;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #222836;
   min-width: 0;
 }
@@ -214,7 +214,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 .pick-label {
   font-size: 10px;
   font-weight: 600;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
   min-width: 38px;
@@ -238,8 +238,8 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 }
 
 .badge-opp {
-  background: #1c2230;
-  color: #94a3b8;
+  background: var(--bg-hero);
+  color: var(--text-secondary);
   border: 1px solid #2b3345;
 }
 
@@ -262,7 +262,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 
 .pos-rb {
   background: rgba(52, 211, 153, 0.14);
-  color: #34d399;
+  color: var(--accent-emerald);
   border-color: rgba(52, 211, 153, 0.28);
 }
 
@@ -274,26 +274,26 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 
 .pos-te {
   background: rgba(251, 191, 36, 0.14);
-  color: #fbbf24;
+  color: var(--accent-amber);
   border-color: rgba(251, 191, 36, 0.28);
 }
 
 .pos-k {
   background: rgba(167, 139, 250, 0.14);
-  color: #a78bfa;
+  color: var(--accent-violet);
   border-color: rgba(167, 139, 250, 0.28);
 }
 
 .pos-dst {
   background: rgba(148, 163, 184, 0.16);
-  color: #cbd5e1;
+  color: var(--text-secondary);
   border-color: rgba(148, 163, 184, 0.3);
 }
 
 .player-name {
   font-size: 11px;
   font-weight: 600;
-  color: #f1f5f9;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -303,7 +303,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 
 .nfl-team {
   font-size: 10px;
-  color: #64748b;
+  color: var(--text-muted);
   flex-shrink: 0;
 }
 
@@ -322,7 +322,7 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
   appearance: none;
   border: 1px solid #333c50;
   background: #1c2332;
-  color: #cbd5e1;
+  color: var(--text-secondary);
   font-size: 10px;
   font-weight: 600;
   padding: 2px 6px;
@@ -334,6 +334,6 @@ const latestPick = computed<RecentPickItem | null>(() => recentEight.value[0] ??
 
 .undo-chip:hover {
   background: #283145;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 </style>

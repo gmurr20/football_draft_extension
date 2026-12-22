@@ -266,10 +266,10 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
-  padding: 3px;
-  border-radius: var(--radius-md, 8px);
-  background: rgba(15, 23, 42, 0.75);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
 }
 
 .mode-tab {
@@ -278,32 +278,32 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 5px 8px;
+  padding: 6px 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
 .mode-tab:hover {
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .mode-tab--active {
-  background: rgba(56, 189, 248, 0.16);
-  color: #f8fafc;
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(28, 25, 23, 0.08);
 }
 
 .mode-tab-dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: #34d399;
+  background: var(--accent-emerald);
 }
 
 .error-banner {
@@ -311,11 +311,11 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
-  border-radius: var(--radius-md, 6px);
-  background: var(--accent-rose-bg, rgba(251, 113, 133, 0.14));
-  border: 1px solid var(--accent-rose-border, rgba(251, 113, 133, 0.3));
-  color: var(--accent-rose, #fb7185);
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--accent-rose-bg);
+  border: 1px solid var(--accent-rose-border);
+  color: var(--accent-rose);
   font-size: 11px;
   line-height: 1.35;
 }
@@ -331,11 +331,11 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
-  border-radius: var(--radius-md, 6px);
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.32);
-  color: #fbbf24;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--accent-amber-bg);
+  border: 1px solid var(--accent-amber-border);
+  color: var(--accent-amber);
   font-size: 11px;
   line-height: 1.35;
 }

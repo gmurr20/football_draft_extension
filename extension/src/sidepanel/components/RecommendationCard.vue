@@ -277,26 +277,27 @@ const tierClass = computed(() => {
 .rec-card {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 8px 9px;
-  border-radius: var(--radius-lg, 8px);
-  background: var(--bg-surface, #181c25);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
   width: 100%;
   min-width: 0;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .rec-card.is-hero {
-  background: var(--bg-hero, #1c2230);
-  border-color: var(--border-hero, rgba(52, 211, 153, 0.38));
-  box-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.14);
+  background: var(--bg-hero);
+  border-color: var(--border-hero);
+  box-shadow: var(--shadow-hero);
 }
 
 .tier-pill {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
   font-size: 10px;
   font-weight: 700;
@@ -304,27 +305,27 @@ const tierClass = computed(() => {
 }
 
 .tier-1 {
-  background: rgba(52, 211, 153, 0.18);
-  color: #34d399;
-  border: 1px solid rgba(52, 211, 153, 0.35);
+  background: var(--accent-emerald-bg);
+  color: var(--accent-emerald);
+  border: 1px solid var(--accent-emerald-border);
 }
 
 .tier-2 {
-  background: rgba(56, 189, 248, 0.16);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.32);
+  background: var(--accent-sky-bg);
+  color: var(--accent-sky);
+  border: 1px solid var(--accent-sky-border);
 }
 
 .tier-3 {
-  background: rgba(167, 139, 250, 0.16);
-  color: #c4b5fd;
-  border: 1px solid rgba(167, 139, 250, 0.3);
+  background: var(--accent-violet-bg);
+  color: var(--accent-violet);
+  border: 1px solid var(--accent-violet-border);
 }
 
 .tier-other {
-  background: rgba(148, 163, 184, 0.14);
-  color: #94a3b8;
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
 }
 
 .ev-label {
@@ -332,7 +333,7 @@ const tierClass = computed(() => {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #64748b;
+  color: var(--text-muted);
   line-height: 1;
 }
 
@@ -346,18 +347,18 @@ const tierClass = computed(() => {
 .metric-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 5px;
-  padding: 6px;
-  border-radius: 7px;
-  background: rgba(11, 15, 25, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  gap: 6px;
+  padding: 8px 6px;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
 }
 
 .metric-cell {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
@@ -366,34 +367,34 @@ const tierClass = computed(() => {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #64748b;
+  color: var(--text-muted);
   line-height: 1.1;
 }
 
 .metric-v {
   font-size: 13px;
   font-weight: 700;
-  color: #f1f5f9;
+  color: var(--text-primary);
   line-height: 1.2;
 }
 
 .metric-urgent {
-  color: #fb7185;
+  color: var(--accent-rose);
 }
 
 .metric-mid {
-  color: #fbbf24;
+  color: var(--accent-amber);
 }
 
 .metric-safe {
-  color: #34d399;
+  color: var(--accent-emerald);
 }
 
 .fit-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
   font-size: 10px;
   font-weight: 700;
@@ -401,66 +402,69 @@ const tierClass = computed(() => {
 }
 
 .fit-great {
-  background: rgba(52, 211, 153, 0.18);
-  color: #34d399;
+  background: var(--accent-emerald-bg);
+  color: var(--accent-emerald);
 }
 
 .fit-need {
-  background: rgba(56, 189, 248, 0.18);
-  color: #38bdf8;
+  background: var(--accent-sky-bg);
+  color: var(--accent-sky);
 }
 
 .fit-good {
-  background: rgba(251, 191, 36, 0.16);
-  color: #fbbf24;
+  background: var(--accent-amber-bg);
+  color: var(--accent-amber);
 }
 
 .fit-depth {
-  background: rgba(148, 163, 184, 0.16);
-  color: #94a3b8;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
 }
 
 .details-toggle {
   appearance: none;
   border: none;
   background: transparent;
-  color: #64748b;
+  color: var(--text-muted);
   font-size: 10px;
   font-weight: 600;
-  padding: 2px 4px;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
 .details-toggle:hover {
-  color: #cbd5e1;
+  color: var(--text-primary);
+  background: var(--bg-inset);
 }
 
 .details-drawer {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.65);
-  border: 1px solid rgba(148, 163, 184, 0.12);
-  font-size: 10px;
-  color: #94a3b8;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  color: var(--text-secondary);
 }
 
 .detail-line {
   display: flex;
-  gap: 5px;
-  line-height: 1.3;
+  gap: 6px;
+  line-height: 1.35;
 }
 
 .detail-k {
-  color: #64748b;
+  color: var(--text-muted);
   font-weight: 600;
   flex-shrink: 0;
 }
 
 .detail-v {
-  color: #cbd5e1;
+  color: var(--text-primary);
 }
 
 /* Row 1 */
@@ -490,19 +494,19 @@ const tierClass = computed(() => {
 .rank-badge {
   font-size: 10.5px;
   font-weight: 800;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, var(--text-secondary));
   flex-shrink: 0;
 }
 
 .rank-badge.rank-hero {
-  color: #34d399;
+  color: var(--accent-emerald);
 }
 
 .player-name {
   margin: 0;
   font-size: 13px;
   font-weight: 700;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, var(--text-primary));
   line-height: 1.2;
 }
 
@@ -516,7 +520,7 @@ const tierClass = computed(() => {
 
 .team-bye {
   font-size: 10.5px;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, var(--text-secondary));
   white-space: nowrap;
 }
 
@@ -526,7 +530,7 @@ const tierClass = computed(() => {
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.03em;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, var(--text-secondary));
   background: rgba(148, 163, 184, 0.12);
   border: 1px solid rgba(148, 163, 184, 0.2);
   white-space: nowrap;
@@ -543,13 +547,13 @@ const tierClass = computed(() => {
 .ev-pts {
   font-size: 14px;
   font-weight: 800;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, var(--text-primary));
   letter-spacing: -0.01em;
 }
 
 .ev-pts.ev-hero {
   font-size: 15px;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .ev-delta {
@@ -559,15 +563,15 @@ const tierClass = computed(() => {
 }
 
 .delta-pos {
-  color: #34d399;
+  color: var(--accent-emerald);
 }
 
 .delta-neg {
-  color: #fb7185;
+  color: var(--accent-rose);
 }
 
 .delta-flat {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
 }
 
 /* Row 2 — Inset metric well */
@@ -577,8 +581,8 @@ const tierClass = computed(() => {
   gap: 3px;
   padding: 5px 7px;
   border-radius: var(--radius-md, 6px);
-  background: var(--bg-inset, #12161f);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--bg-inset, var(--bg-inset));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
   min-width: 0;
 }
 
@@ -610,25 +614,25 @@ const tierClass = computed(() => {
 }
 
 .tag-value-lock {
-  color: #34d399;
+  color: var(--accent-emerald);
   background: rgba(52, 211, 153, 0.14);
   border-color: rgba(52, 211, 153, 0.28);
 }
 
 .tag-justified-reach {
-  color: #fbbf24;
+  color: var(--accent-amber);
   background: rgba(251, 191, 36, 0.14);
   border-color: rgba(251, 191, 36, 0.28);
 }
 
 .tag-wait-target {
-  color: #38bdf8;
+  color: var(--accent-sky);
   background: rgba(56, 189, 248, 0.14);
   border-color: rgba(56, 189, 248, 0.28);
 }
 
 .tag-toss-up {
-  color: #94a3b8;
+  color: var(--text-secondary);
   background: rgba(148, 163, 184, 0.14);
   border-color: rgba(148, 163, 184, 0.25);
 }
@@ -640,15 +644,15 @@ const tierClass = computed(() => {
 }
 
 .bd-value {
-  color: #34d399;
+  color: var(--accent-emerald);
 }
 
 .bd-reach {
-  color: #fbbf24;
+  color: var(--accent-amber);
 }
 
 .bd-even {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
 }
 
 .be-verdict {
@@ -659,15 +663,15 @@ const tierClass = computed(() => {
 }
 
 .be-lock {
-  color: #fb7185;
+  color: var(--accent-rose);
 }
 
 .be-wait {
-  color: #38bdf8;
+  color: var(--accent-sky);
 }
 
 .be-thresh {
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, var(--text-secondary));
 }
 
 .survival-row {
@@ -675,18 +679,18 @@ const tierClass = computed(() => {
   align-items: center;
   gap: 4px;
   font-size: 10.5px;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, var(--text-secondary));
   white-space: nowrap;
   overflow: hidden;
 }
 
 .surv-primary {
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, var(--text-primary));
   font-weight: 600;
 }
 
 .surv-sep {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
 }
 
 /* Row 3 — Roster shift & build path */
@@ -721,28 +725,28 @@ const tierClass = computed(() => {
 }
 
 .chip-pos {
-  color: #34d399;
+  color: var(--accent-emerald);
   background: rgba(52, 211, 153, 0.11);
 }
 
 .chip-neg {
-  color: #fb7185;
+  color: var(--accent-rose);
   background: rgba(251, 113, 133, 0.11);
 }
 
 .build-path {
   font-size: 10px;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
   flex: 1;
 }
 
 .next-turn-line {
   font-size: 10.5px;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, var(--text-secondary));
 }
 
 .next-label {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
   font-weight: 600;
 }
 
@@ -752,14 +756,14 @@ const tierClass = computed(() => {
   flex-direction: column;
   gap: 4px;
   padding-top: 4px;
-  border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  border-top: 1px solid var(--border-subtle, var(--border-subtle));
   min-width: 0;
 }
 
 .reason-line {
   margin: 0;
   font-size: 10.5px;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, var(--text-secondary));
   line-height: 1.25;
 }
 
@@ -776,7 +780,7 @@ const tierClass = computed(() => {
   align-items: center;
   gap: 3px;
   font-size: 9.5px;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
   min-width: 0;
   flex: 1;
 }
@@ -804,7 +808,7 @@ const tierClass = computed(() => {
 }
 
 .btn-mine {
-  color: #34d399;
+  color: var(--accent-emerald);
   background: rgba(52, 211, 153, 0.14);
   border: 1px solid rgba(52, 211, 153, 0.34);
 }
@@ -815,14 +819,14 @@ const tierClass = computed(() => {
 }
 
 .btn-taken {
-  color: var(--text-secondary, #94a3b8);
-  background: var(--bg-inset, #12161f);
+  color: var(--text-secondary, var(--text-secondary));
+  background: var(--bg-inset, var(--bg-inset));
   border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
 }
 
 .btn-taken:hover {
-  color: var(--text-primary, #f1f5f9);
-  background: var(--bg-surface-hover, #1e2330);
+  color: var(--text-primary, var(--text-primary));
+  background: var(--bg-surface-hover, var(--bg-surface-hover));
   border-color: var(--border-strong, rgba(255, 255, 255, 0.2));
 }
 </style>

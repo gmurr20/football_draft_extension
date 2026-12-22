@@ -208,8 +208,8 @@ function onCatalogChange(event: Event): void {
   gap: 5px;
   padding: 7px 9px 8px;
   border-radius: var(--radius-lg, 8px);
-  background: var(--bg-surface, #181c25);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--bg-surface, var(--bg-surface));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
   overflow: hidden;
 }
 
@@ -254,37 +254,37 @@ function onCatalogChange(event: Event): void {
 }
 
 .platform-pill.plat-espn {
-  color: #fb7185;
+  color: var(--accent-rose);
   background: rgba(251, 113, 133, 0.14);
   border-color: rgba(251, 113, 133, 0.28);
 }
 
 .platform-pill.plat-sleeper {
-  color: #38bdf8;
+  color: var(--accent-sky);
   background: rgba(56, 189, 248, 0.14);
   border-color: rgba(56, 189, 248, 0.28);
 }
 
 .platform-pill.plat-manual {
-  color: #94a3b8;
+  color: var(--text-secondary);
   background: rgba(148, 163, 184, 0.13);
   border-color: rgba(148, 163, 184, 0.24);
 }
 
 .engine-pill.eng-wasm-live {
-  color: #34d399;
+  color: var(--accent-emerald);
   background: rgba(52, 211, 153, 0.12);
   border-color: rgba(52, 211, 153, 0.26);
 }
 
 .engine-pill.eng-ts-fallback {
-  color: #fbbf24;
+  color: var(--accent-amber);
   background: rgba(251, 191, 36, 0.13);
   border-color: rgba(251, 191, 36, 0.28);
 }
 
 .engine-pill.eng-initializing {
-  color: #94a3b8;
+  color: var(--text-secondary);
   background: rgba(148, 163, 184, 0.12);
   border-color: rgba(148, 163, 184, 0.22);
 }
@@ -318,9 +318,9 @@ function onCatalogChange(event: Event): void {
   height: 22px;
   padding: 0 5px;
   border-radius: var(--radius-sm, 4px);
-  background: var(--bg-inset, #12161f);
-  color: var(--text-secondary, #94a3b8);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--bg-inset, var(--bg-inset));
+  color: var(--text-secondary, var(--text-secondary));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
   font-size: 10.5px;
   font-weight: 500;
   outline: none;
@@ -331,16 +331,16 @@ function onCatalogChange(event: Event): void {
 .catalog-select:hover,
 .catalog-select:focus {
   border-color: var(--border-strong, rgba(255, 255, 255, 0.18));
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, var(--text-primary));
 }
 
 .catalog-badge {
   max-width: 135px;
   padding: 2px 6px;
   border-radius: var(--radius-sm, 4px);
-  background: var(--bg-inset, #12161f);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
-  color: var(--text-secondary, #94a3b8);
+  background: var(--bg-inset, var(--bg-inset));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
+  color: var(--text-secondary, var(--text-secondary));
   font-size: 10px;
 }
 
@@ -352,17 +352,17 @@ function onCatalogChange(event: Event): void {
   height: 22px;
   padding: 0;
   border-radius: var(--radius-sm, 4px);
-  background: var(--bg-inset, #12161f);
-  color: var(--text-secondary, #94a3b8);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--bg-inset, var(--bg-inset));
+  color: var(--text-secondary, var(--text-secondary));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
   cursor: pointer;
   flex-shrink: 0;
   transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
 }
 
 .gear-btn:hover {
-  color: var(--text-primary, #f1f5f9);
-  background: var(--bg-surface-hover, #1e2330);
+  color: var(--text-primary, var(--text-primary));
+  background: var(--bg-surface-hover, var(--bg-surface-hover));
   border-color: var(--border-strong, rgba(255, 255, 255, 0.18));
 }
 
@@ -385,14 +385,14 @@ function onCatalogChange(event: Event): void {
 .round-pick {
   font-size: 12px;
   font-weight: 700;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, var(--text-primary));
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .league-tag {
   font-size: 10px;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
 }
 
 .turn-banner {
@@ -408,7 +408,7 @@ function onCatalogChange(event: Event): void {
 }
 
 .turn-banner.on-clock {
-  color: #34d399;
+  color: var(--accent-emerald);
   background: rgba(52, 211, 153, 0.16);
   border: 1px solid rgba(52, 211, 153, 0.55);
   letter-spacing: 0.05em;
@@ -419,14 +419,14 @@ function onCatalogChange(event: Event): void {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #34d399;
+  background: var(--accent-emerald);
   animation: pulse-dot 1.4s ease-in-out infinite;
 }
 
 .turn-banner.waiting {
-  color: var(--text-secondary, #94a3b8);
-  background: var(--bg-inset, #12161f);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  color: var(--text-secondary, var(--text-secondary));
+  background: var(--bg-inset, var(--bg-inset));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
   font-weight: 600;
 }
 
@@ -450,7 +450,7 @@ function onCatalogChange(event: Event): void {
 .eval-bar {
   width: 42%;
   height: 100%;
-  background: linear-gradient(90deg, transparent, #38bdf8, #34d399, transparent);
+  background: linear-gradient(90deg, transparent, var(--accent-sky), var(--accent-emerald), transparent);
   animation: eval-shimmer 1.1s linear infinite;
 }
 </style>

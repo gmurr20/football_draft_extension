@@ -109,8 +109,8 @@ function clampPct(pct: number): number {
   gap: 4px;
   padding: 6px 8px;
   border-radius: var(--radius-lg, 8px);
-  background: var(--bg-surface, #181c25);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--bg-surface, var(--bg-surface));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
   width: 100%;
   min-width: 0;
 }
@@ -126,12 +126,12 @@ function clampPct(pct: number): number {
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.06em;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
 }
 
 .wl-hint {
   font-size: 9.5px;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
 }
 
 .wl-list {
@@ -147,8 +147,8 @@ function clampPct(pct: number): number {
   gap: 6px;
   padding: 3px 6px;
   border-radius: var(--radius-sm, 4px);
-  background: var(--bg-inset, #12161f);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
+  background: var(--bg-inset, var(--bg-inset));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
   min-width: 0;
 }
 
@@ -163,12 +163,12 @@ function clampPct(pct: number): number {
 .wl-name {
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, var(--text-primary));
 }
 
 .wl-team {
   font-size: 10px;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
   flex-shrink: 0;
 }
 
@@ -181,7 +181,7 @@ function clampPct(pct: number): number {
 }
 
 .wl-surv {
-  color: #38bdf8;
+  color: var(--accent-sky);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -192,11 +192,11 @@ function clampPct(pct: number): number {
 }
 
 .wl-delta.is-pos {
-  color: #34d399;
+  color: var(--accent-emerald);
 }
 
 .wl-delta.is-flat {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
 }
 
 .wl-taken-btn {
@@ -208,7 +208,7 @@ function clampPct(pct: number): number {
   padding: 0;
   border-radius: 3px;
   background: transparent;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
   border: 1px solid transparent;
   cursor: pointer;
   flex-shrink: 0;
@@ -216,7 +216,7 @@ function clampPct(pct: number): number {
 }
 
 .wl-taken-btn:hover {
-  color: #fb7185;
+  color: var(--accent-rose);
   background: rgba(251, 113, 133, 0.12);
   border-color: rgba(251, 113, 133, 0.25);
 }

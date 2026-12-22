@@ -274,10 +274,10 @@ const filledBenchCount = computed(
 
 <style scoped>
 .drawer-panel {
-  background: #181c25;
+  background: var(--bg-surface);
   border: 1px solid #262c3a;
   border-radius: 10px;
-  color: #f1f5f9;
+  color: var(--text-primary);
   overflow: hidden;
 }
 
@@ -309,7 +309,7 @@ const filledBenchCount = computed(
 
 .chevron {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   display: inline-block;
   transition: transform 0.14s ease;
   flex-shrink: 0;
@@ -322,12 +322,12 @@ const filledBenchCount = computed(
 .drawer-title {
   font-size: 12px;
   font-weight: 700;
-  color: #f1f5f9;
+  color: var(--text-primary);
   white-space: nowrap;
 }
 
 .count-num {
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -336,8 +336,8 @@ const filledBenchCount = computed(
   margin-left: auto;
   font-size: 10px;
   font-weight: 600;
-  color: #94a3b8;
-  background: #12161f;
+  color: var(--text-secondary);
+  background: var(--bg-inset);
   border: 1px solid #262c3a;
   border-radius: 4px;
   padding: 1px 5px;
@@ -355,7 +355,7 @@ const filledBenchCount = computed(
 
 .open-summary {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -412,7 +412,7 @@ const filledBenchCount = computed(
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #64748b;
+  color: var(--text-muted);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -438,7 +438,7 @@ const filledBenchCount = computed(
   gap: 5px;
   padding: 4px 6px;
   border-radius: 6px;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #222836;
   min-width: 0;
 }
@@ -457,7 +457,7 @@ const filledBenchCount = computed(
 .slot-tag {
   font-size: 10px;
   font-weight: 700;
-  color: #94a3b8;
+  color: var(--text-secondary);
   width: 34px;
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
@@ -482,7 +482,7 @@ const filledBenchCount = computed(
 
 .pos-rb {
   background: rgba(52, 211, 153, 0.14);
-  color: #34d399;
+  color: var(--accent-emerald);
   border-color: rgba(52, 211, 153, 0.28);
 }
 
@@ -494,26 +494,26 @@ const filledBenchCount = computed(
 
 .pos-te {
   background: rgba(251, 191, 36, 0.14);
-  color: #fbbf24;
+  color: var(--accent-amber);
   border-color: rgba(251, 191, 36, 0.28);
 }
 
 .pos-k {
   background: rgba(167, 139, 250, 0.14);
-  color: #a78bfa;
+  color: var(--accent-violet);
   border-color: rgba(167, 139, 250, 0.28);
 }
 
 .pos-dst {
   background: rgba(148, 163, 184, 0.16);
-  color: #cbd5e1;
+  color: var(--text-secondary);
   border-color: rgba(148, 163, 184, 0.3);
 }
 
 .player-name {
   font-size: 11px;
   font-weight: 600;
-  color: #f1f5f9;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -535,18 +535,18 @@ const filledBenchCount = computed(
 
 .meta-chip {
   font-size: 10px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   flex-shrink: 0;
 }
 
 .bye-chip {
   font-variant-numeric: tabular-nums;
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 .round-chip {
   font-size: 10px;
-  color: #64748b;
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }

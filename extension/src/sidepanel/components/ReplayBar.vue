@@ -524,8 +524,8 @@ async function onRanksFileChange(event: Event): Promise<void> {
   gap: 5px;
   padding: 6px 8px;
   border-radius: var(--radius-lg, 8px);
-  background: var(--bg-surface, #181c25);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--bg-surface, var(--bg-surface));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
   overflow-x: hidden;
 }
 
@@ -534,7 +534,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
   background: linear-gradient(
     180deg,
     rgba(167, 139, 250, 0.06) 0%,
-    var(--bg-surface, #181c25) 100%
+    var(--bg-surface, var(--bg-surface)) 100%
   );
 }
 
@@ -555,9 +555,9 @@ async function onRanksFileChange(event: Event): Promise<void> {
   min-width: 0;
   padding: 4px 8px;
   border-radius: var(--radius-md, 6px);
-  background: var(--bg-inset, #12161f);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
-  color: var(--text-secondary, #94a3b8);
+  background: var(--bg-inset, var(--bg-inset));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
+  color: var(--text-secondary, var(--text-secondary));
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -566,8 +566,8 @@ async function onRanksFileChange(event: Event): Promise<void> {
 
 .replay-launch-btn:hover,
 .replay-launch-btn.is-open {
-  color: var(--text-primary, #f1f5f9);
-  background: var(--bg-surface-hover, #1e2330);
+  color: var(--text-primary, var(--text-primary));
+  background: var(--bg-surface-hover, var(--bg-surface-hover));
   border-color: var(--accent-violet-border, rgba(167, 139, 250, 0.35));
 }
 
@@ -575,7 +575,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent-violet, #a78bfa);
+  background: var(--accent-violet, var(--accent-violet));
   flex-shrink: 0;
 }
 
@@ -586,9 +586,9 @@ async function onRanksFileChange(event: Event): Promise<void> {
   flex-shrink: 0;
   padding: 4px 8px;
   border-radius: var(--radius-md, 6px);
-  background: var(--bg-inset, #12161f);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
-  color: var(--text-secondary, #94a3b8);
+  background: var(--bg-inset, var(--bg-inset));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
+  color: var(--text-secondary, var(--text-secondary));
   font-size: 10.5px;
   font-weight: 600;
   cursor: pointer;
@@ -598,13 +598,13 @@ async function onRanksFileChange(event: Event): Promise<void> {
 
 .ranks-btn:hover,
 .ranks-btn.is-open {
-  color: var(--text-primary, #f1f5f9);
-  background: var(--bg-surface-hover, #1e2330);
+  color: var(--text-primary, var(--text-primary));
+  background: var(--bg-surface-hover, var(--bg-surface-hover));
   border-color: var(--accent-sky-border, rgba(56, 189, 248, 0.35));
 }
 
 .ranks-btn.has-ranks {
-  color: var(--accent-sky, #38bdf8);
+  color: var(--accent-sky, var(--accent-sky));
   border-color: var(--accent-sky-border, rgba(56, 189, 248, 0.3));
   background: var(--accent-sky-bg, rgba(56, 189, 248, 0.1));
 }
@@ -639,7 +639,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
   border-radius: var(--radius-sm, 4px);
   background: var(--accent-violet-bg, rgba(167, 139, 250, 0.14));
   border: 1px solid var(--accent-violet-border, rgba(167, 139, 250, 0.3));
-  color: var(--accent-violet, #a78bfa);
+  color: var(--accent-violet, var(--accent-violet));
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -649,14 +649,14 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .source-label {
   font-size: 10.5px;
   font-weight: 600;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, var(--text-primary));
   flex: 0 1 auto;
 }
 
 .progress-pill {
   font-size: 10px;
   font-weight: 600;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, var(--text-secondary));
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -666,7 +666,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
   border-radius: var(--radius-sm, 4px);
   background: var(--accent-amber-bg, rgba(251, 191, 36, 0.14));
   border: 1px solid var(--accent-amber-border, rgba(251, 191, 36, 0.3));
-  color: var(--accent-amber, #fbbf24);
+  color: var(--accent-amber, var(--accent-amber));
   font-size: 9.5px;
   font-weight: 700;
   white-space: nowrap;
@@ -684,9 +684,9 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .mini-btn {
   padding: 2px 6px;
   border-radius: var(--radius-sm, 4px);
-  background: var(--bg-inset, #12161f);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
-  color: var(--text-secondary, #94a3b8);
+  background: var(--bg-inset, var(--bg-inset));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
+  color: var(--text-secondary, var(--text-secondary));
   font-size: 10px;
   font-weight: 600;
   cursor: pointer;
@@ -696,18 +696,18 @@ async function onRanksFileChange(event: Event): Promise<void> {
 
 .mini-btn:hover,
 .mini-btn.is-open {
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, var(--text-primary));
   border-color: var(--border-strong, rgba(255, 255, 255, 0.18));
-  background: var(--bg-surface-hover, #1e2330);
+  background: var(--bg-surface-hover, var(--bg-surface-hover));
 }
 
 .mini-btn.has-ranks {
-  color: var(--accent-sky, #38bdf8);
+  color: var(--accent-sky, var(--accent-sky));
   border-color: var(--accent-sky-border, rgba(56, 189, 248, 0.3));
 }
 
 .mini-btn.exit-btn:hover {
-  color: var(--accent-rose, #fb7185);
+  color: var(--accent-rose, var(--accent-rose));
   border-color: var(--accent-rose-border, rgba(251, 113, 133, 0.35));
   background: var(--accent-rose-bg, rgba(251, 113, 133, 0.12));
 }
@@ -719,8 +719,8 @@ async function onRanksFileChange(event: Event): Promise<void> {
   gap: 3px;
   padding: 2px;
   border-radius: var(--radius-md, 6px);
-  background: var(--bg-inset, #12161f);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--bg-inset, var(--bg-inset));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
 }
 
 .mode-pill {
@@ -728,7 +728,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
   border-radius: var(--radius-sm, 4px);
   border: 1px solid transparent;
   background: transparent;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
   font-size: 10.5px;
   font-weight: 600;
   cursor: pointer;
@@ -739,7 +739,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
 }
 
 .mode-pill:hover {
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, var(--text-secondary));
 }
 
 .mode-pill.active {
@@ -758,7 +758,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .auto-ctrl {
   background: rgba(56, 189, 248, 0.14);
   border-color: rgba(56, 189, 248, 0.35);
-  color: #38bdf8;
+  color: var(--accent-sky);
 }
 
 .auto-ctrl:hover:not(:disabled) {
@@ -771,8 +771,8 @@ async function onRanksFileChange(event: Event): Promise<void> {
   gap: 4px;
   padding: 6px 8px;
   border-radius: 6px;
-  background: #12161f;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
 }
 
 .grade-top {
@@ -794,37 +794,37 @@ async function onRanksFileChange(event: Event): Promise<void> {
   padding: 1px 6px;
   border-radius: 4px;
   background: rgba(148, 163, 184, 0.18);
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .grade-pill.is-pos {
   background: rgba(52, 211, 153, 0.2);
-  color: #34d399;
+  color: var(--accent-emerald);
 }
 
 .grade-pill.is-neg {
   background: rgba(251, 113, 133, 0.2);
-  color: #fb7185;
+  color: var(--accent-rose);
 }
 
 .grade-title {
   font-size: 11px;
   font-weight: 600;
-  color: #cbd5e1;
+  color: var(--text-secondary);
 }
 
 .grade-delta {
   font-size: 11px;
   font-weight: 700;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .grade-delta.is-pos {
-  color: #34d399;
+  color: var(--accent-emerald);
 }
 
 .grade-delta.is-neg {
-  color: #fb7185;
+  color: var(--accent-rose);
 }
 
 .grade-meta {
@@ -832,25 +832,25 @@ async function onRanksFileChange(event: Event): Promise<void> {
   align-items: center;
   justify-content: space-between;
   font-size: 10px;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .rank-pill {
   font-size: 10.5px;
   font-weight: 700;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .actual-rank-hint {
   font-size: 10px;
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 .team-toggle-btn {
   padding: 1px 6px;
   border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-strong);
+  background: var(--border-subtle);
   color: #93c5fd;
   font-size: 10px;
   font-weight: 600;
@@ -867,7 +867,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
   gap: 2px;
   margin-top: 4px;
   padding-top: 4px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid var(--border-subtle);
   max-height: 220px;
   overflow-y: auto;
 }
@@ -888,7 +888,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .bt-rd {
   width: 22px;
   flex-shrink: 0;
-  color: #64748b;
+  color: var(--text-muted);
   font-weight: 700;
 }
 
@@ -902,26 +902,26 @@ async function onRanksFileChange(event: Event): Promise<void> {
   padding: 0 2px;
 }
 
-.bt-pos.pos-0 { color: #fb7185; background: rgba(251, 113, 133, 0.14); }
-.bt-pos.pos-1 { color: #34d399; background: rgba(52, 211, 153, 0.14); }
-.bt-pos.pos-2 { color: #38bdf8; background: rgba(56, 189, 248, 0.14); }
-.bt-pos.pos-3 { color: #fbbf24; background: rgba(251, 191, 36, 0.14); }
-.bt-pos.pos-4 { color: #a78bfa; background: rgba(167, 139, 250, 0.14); }
-.bt-pos.pos-5 { color: #94a3b8; background: rgba(148, 163, 184, 0.14); }
+.bt-pos.pos-0 { color: var(--accent-rose); background: rgba(251, 113, 133, 0.14); }
+.bt-pos.pos-1 { color: var(--accent-emerald); background: rgba(52, 211, 153, 0.14); }
+.bt-pos.pos-2 { color: var(--accent-sky); background: rgba(56, 189, 248, 0.14); }
+.bt-pos.pos-3 { color: var(--accent-amber); background: rgba(251, 191, 36, 0.14); }
+.bt-pos.pos-4 { color: var(--accent-violet); background: rgba(167, 139, 250, 0.14); }
+.bt-pos.pos-5 { color: var(--text-secondary); background: rgba(148, 163, 184, 0.14); }
 
 .bt-name {
   flex: 1;
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .bt-diff-dot {
-  color: #34d399;
+  color: var(--accent-emerald);
   font-size: 8px;
 }
 
 .bt-pts {
   font-size: 10px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-weight: 600;
 }
 
@@ -936,7 +936,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
   align-items: center;
   gap: 4px;
   font-size: 10px;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .opt-r1 {
@@ -946,15 +946,15 @@ async function onRanksFileChange(event: Event): Promise<void> {
 
 .opt-label {
   font-weight: 700;
-  color: #64748b;
+  color: var(--text-muted);
   text-transform: uppercase;
   font-size: 9.5px;
 }
 
 .opt-select {
-  background: #12161f;
-  color: #e2e8f0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
   border-radius: 4px;
   padding: 2px 4px;
   font-size: 10.5px;
@@ -966,9 +966,9 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .ctrl-btn {
   padding: 4px 8px;
   border-radius: var(--radius-md, 6px);
-  background: var(--bg-inset, #12161f);
-  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.12));
-  color: var(--text-primary, #f1f5f9);
+  background: var(--bg-inset, var(--bg-inset));
+  border: 1px solid var(--border-strong, var(--border-strong));
+  color: var(--text-primary, var(--text-primary));
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -977,7 +977,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
 }
 
 .ctrl-btn:hover:not(:disabled) {
-  background: var(--bg-surface-hover, #1e2330);
+  background: var(--bg-surface-hover, var(--bg-surface-hover));
   border-color: rgba(255, 255, 255, 0.22);
 }
 
@@ -989,7 +989,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
 
 .ctrl-btn.primary-ctrl:hover:not(:disabled) {
   background: rgba(56, 189, 248, 0.24);
-  border-color: var(--accent-sky, #38bdf8);
+  border-color: var(--accent-sky, var(--accent-sky));
   color: #f0f9ff;
 }
 
@@ -1022,7 +1022,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .actual-label {
   font-size: 10px;
   font-weight: 600;
-  color: var(--accent-amber, #fbbf24);
+  color: var(--accent-amber, var(--accent-amber));
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -1030,7 +1030,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .actual-name {
   font-size: 11px;
   font-weight: 700;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, var(--text-primary));
 }
 
 .keeper-tag {
@@ -1072,7 +1072,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
 
 .apply-actual-btn:hover {
   background: rgba(251, 191, 36, 0.34);
-  border-color: var(--accent-amber, #fbbf24);
+  border-color: var(--accent-amber, var(--accent-amber));
 }
 
 /* Inline Paste / Upload Drawer */
@@ -1082,8 +1082,8 @@ async function onRanksFileChange(event: Event): Promise<void> {
   gap: 5px;
   padding: 7px;
   border-radius: var(--radius-md, 6px);
-  background: var(--bg-inset, #12161f);
-  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.12));
+  background: var(--bg-inset, var(--bg-inset));
+  border: 1px solid var(--border-strong, var(--border-strong));
 }
 
 .drawer-head {
@@ -1096,12 +1096,12 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .drawer-title {
   font-size: 10.5px;
   font-weight: 700;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, var(--text-primary));
 }
 
 .drawer-hint {
   font-size: 9.5px;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
 }
 
 .drawer-input,
@@ -1110,9 +1110,9 @@ async function onRanksFileChange(event: Event): Promise<void> {
   min-width: 0;
   padding: 5px 7px;
   border-radius: var(--radius-sm, 4px);
-  background: var(--bg-canvas, #111318);
+  background: var(--bg-canvas, var(--bg-canvas));
   border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, var(--text-primary));
   font-family: inherit;
   font-size: 11px;
   outline: none;
@@ -1133,7 +1133,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .drawer-error {
   margin: 0;
   font-size: 10px;
-  color: var(--accent-rose, #fb7185);
+  color: var(--accent-rose, var(--accent-rose));
 }
 
 .drawer-actions {
@@ -1156,9 +1156,9 @@ async function onRanksFileChange(event: Event): Promise<void> {
 .drawer-btn {
   padding: 3px 7px;
   border-radius: var(--radius-sm, 4px);
-  background: var(--bg-surface, #181c25);
-  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.14));
-  color: var(--text-secondary, #94a3b8);
+  background: var(--bg-surface, var(--bg-surface));
+  border: 1px solid var(--border-strong, var(--border-strong));
+  color: var(--text-secondary, var(--text-secondary));
   font-size: 10.5px;
   font-weight: 600;
   cursor: pointer;
@@ -1167,8 +1167,8 @@ async function onRanksFileChange(event: Event): Promise<void> {
 }
 
 .drawer-btn:hover {
-  color: var(--text-primary, #f1f5f9);
-  background: var(--bg-surface-hover, #1e2330);
+  color: var(--text-primary, var(--text-primary));
+  background: var(--bg-surface-hover, var(--bg-surface-hover));
 }
 
 .drawer-btn.submit-btn {
@@ -1179,7 +1179,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
 
 .drawer-btn.submit-btn:hover {
   background: rgba(52, 211, 153, 0.26);
-  border-color: var(--accent-emerald, #34d399);
+  border-color: var(--accent-emerald, var(--accent-emerald));
   color: #ecfdf5;
 }
 </style>

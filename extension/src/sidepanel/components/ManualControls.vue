@@ -302,14 +302,14 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .manual-panel {
-  background: #181c25;
+  background: var(--bg-surface);
   border: 1px solid #262c3a;
   border-radius: 10px;
   padding: 8px 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  color: #f1f5f9;
+  color: var(--text-primary);
   overflow-x: hidden;
 }
 
@@ -333,12 +333,12 @@ onBeforeUnmount(() => {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .pick-count {
   font-size: 11px;
-  color: #64748b;
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -352,8 +352,8 @@ onBeforeUnmount(() => {
 .action-btn {
   appearance: none;
   border: 1px solid #2d3546;
-  background: #12161f;
-  color: #cbd5e1;
+  background: var(--bg-inset);
+  color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
   padding: 3px 8px;
@@ -366,7 +366,7 @@ onBeforeUnmount(() => {
 .action-btn:hover:not(:disabled) {
   background: #1f2634;
   border-color: #3d475e;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .action-btn:disabled {
@@ -390,10 +390,10 @@ onBeforeUnmount(() => {
 .search-input {
   width: 100%;
   min-width: 0;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #2a3142;
   border-radius: 7px;
-  color: #f1f5f9;
+  color: var(--text-primary);
   font-size: 12px;
   padding: 7px 26px 7px 9px;
   outline: none;
@@ -401,7 +401,7 @@ onBeforeUnmount(() => {
 }
 
 .search-input::placeholder {
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 .search-input:focus {
@@ -414,7 +414,7 @@ onBeforeUnmount(() => {
   appearance: none;
   border: none;
   background: transparent;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 15px;
   line-height: 1;
   padding: 2px 5px;
@@ -422,14 +422,14 @@ onBeforeUnmount(() => {
 }
 
 .clear-btn:hover {
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .results-list {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #262c3a;
   border-radius: 8px;
   padding: 4px;
@@ -480,7 +480,7 @@ onBeforeUnmount(() => {
 
 .pos-rb {
   background: rgba(52, 211, 153, 0.14);
-  color: #34d399;
+  color: var(--accent-emerald);
   border-color: rgba(52, 211, 153, 0.28);
 }
 
@@ -492,26 +492,26 @@ onBeforeUnmount(() => {
 
 .pos-te {
   background: rgba(251, 191, 36, 0.14);
-  color: #fbbf24;
+  color: var(--accent-amber);
   border-color: rgba(251, 191, 36, 0.28);
 }
 
 .pos-k {
   background: rgba(167, 139, 250, 0.14);
-  color: #a78bfa;
+  color: var(--accent-violet);
   border-color: rgba(167, 139, 250, 0.28);
 }
 
 .pos-dst {
   background: rgba(148, 163, 184, 0.16);
-  color: #cbd5e1;
+  color: var(--text-secondary);
   border-color: rgba(148, 163, 184, 0.3);
 }
 
 .player-name {
   font-size: 12px;
   font-weight: 600;
-  color: #f1f5f9;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -521,13 +521,13 @@ onBeforeUnmount(() => {
 
 .player-meta {
   font-size: 10px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   flex-shrink: 0;
 }
 
 .player-adp {
   font-size: 10px;
-  color: #64748b;
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
@@ -554,12 +554,12 @@ onBeforeUnmount(() => {
 .taken-btn {
   background: #1b2130;
   border-color: #2e374a;
-  color: #cbd5e1;
+  color: var(--text-secondary);
 }
 
 .taken-btn:hover {
   background: #273044;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .me-btn {
@@ -577,7 +577,7 @@ onBeforeUnmount(() => {
 .empty-msg {
   margin: 0;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   padding: 4px 2px;
 }
 
@@ -587,17 +587,17 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 4px;
   font-size: 10px;
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 .kbd-hint kbd {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 9px;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #2a3142;
   border-radius: 3px;
   padding: 0 3px;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .dot {

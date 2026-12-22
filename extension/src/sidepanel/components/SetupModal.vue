@@ -1029,12 +1029,12 @@ onBeforeUnmount(() => {
   width: 100%;
   max-width: 408px;
   max-height: 100%;
-  background: #181c25;
+  background: var(--bg-surface);
   border: 1px solid #2c3446;
   border-radius: 12px;
   display: flex;
   flex-direction: column;
-  color: #f1f5f9;
+  color: var(--text-primary);
   overflow: hidden;
 }
 
@@ -1058,12 +1058,12 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 13px;
   font-weight: 700;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .modal-subtitle {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1072,8 +1072,8 @@ onBeforeUnmount(() => {
 .close-btn {
   appearance: none;
   border: 1px solid #2d3546;
-  background: #12161f;
-  color: #94a3b8;
+  background: var(--bg-inset);
+  color: var(--text-secondary);
   width: 26px;
   height: 26px;
   border-radius: 6px;
@@ -1084,7 +1084,7 @@ onBeforeUnmount(() => {
 }
 
 .close-btn:hover {
-  color: #f1f5f9;
+  color: var(--text-primary);
   border-color: #414d66;
 }
 
@@ -1093,7 +1093,7 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   padding: 6px 10px;
-  background: #12161f;
+  background: var(--bg-inset);
   border-bottom: 1px solid #262c3a;
 }
 
@@ -1101,7 +1101,7 @@ onBeforeUnmount(() => {
   appearance: none;
   border: 1px solid transparent;
   background: transparent;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
   padding: 6px 4px;
@@ -1114,14 +1114,14 @@ onBeforeUnmount(() => {
 }
 
 .tab-btn:hover {
-  color: #e2e8f0;
+  color: var(--text-primary);
   background: #1a202d;
 }
 
 .tab-btn.active {
   background: #222a3b;
   border-color: #34405a;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .modal-body {
@@ -1154,29 +1154,29 @@ onBeforeUnmount(() => {
 .field-label {
   font-size: 11px;
   font-weight: 700;
-  color: #cbd5e1;
+  color: var(--text-secondary);
   letter-spacing: 0.02em;
 }
 
 .field-meta {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   text-transform: capitalize;
 }
 
 .field-hint {
   font-size: 10px;
-  color: #64748b;
+  color: var(--text-muted);
   line-height: 1.35;
 }
 
 .field-select {
   width: 100%;
   min-width: 0;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #2a3142;
   border-radius: 7px;
-  color: #f1f5f9;
+  color: var(--text-primary);
   font-size: 12px;
   padding: 6px 8px;
   outline: none;
@@ -1207,7 +1207,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 7px;
   font-size: 12px;
-  color: #cbd5e1;
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
@@ -1232,7 +1232,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #262c3a;
   border-radius: 6px;
   padding: 4px 6px;
@@ -1242,17 +1242,17 @@ onBeforeUnmount(() => {
 .mini-field span {
   font-size: 10px;
   font-weight: 600;
-  color: #94a3b8;
+  color: var(--text-secondary);
   flex-shrink: 0;
 }
 
 .mini-field input {
   width: 48px;
   min-width: 0;
-  background: #181c25;
+  background: var(--bg-surface);
   border: 1px solid #2e3648;
   border-radius: 4px;
-  color: #f1f5f9;
+  color: var(--text-primary);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   padding: 2px 4px;
@@ -1274,7 +1274,7 @@ onBeforeUnmount(() => {
   padding: 14px 10px;
   border-radius: 8px;
   border: 1px dashed #364158;
-  background: #12161f;
+  background: var(--bg-inset);
   cursor: pointer;
   text-align: center;
   transition: border-color 0.12s ease, background 0.12s ease;
@@ -1295,12 +1295,12 @@ onBeforeUnmount(() => {
 .upload-title {
   font-size: 12px;
   font-weight: 600;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .upload-sub {
   font-size: 10px;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .upload-status {
@@ -1318,10 +1318,10 @@ onBeforeUnmount(() => {
 .compact-select {
   width: 48px;
   flex-shrink: 0;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #2a3142;
   border-radius: 6px;
-  color: #f1f5f9;
+  color: var(--text-primary);
   font-size: 11px;
   padding: 5px 3px;
 }
@@ -1329,10 +1329,10 @@ onBeforeUnmount(() => {
 .compact-num {
   width: 42px;
   flex-shrink: 0;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #2a3142;
   border-radius: 6px;
-  color: #f1f5f9;
+  color: var(--text-primary);
   font-size: 11px;
   padding: 5px 4px;
   text-align: center;
@@ -1347,10 +1347,10 @@ onBeforeUnmount(() => {
 .compact-input {
   width: 100%;
   min-width: 0;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #2a3142;
   border-radius: 6px;
-  color: #f1f5f9;
+  color: var(--text-primary);
   font-size: 11px;
   padding: 5px 7px;
   outline: none;
@@ -1366,7 +1366,7 @@ onBeforeUnmount(() => {
   right: 0;
   top: calc(100% + 2px);
   z-index: 10;
-  background: #181c25;
+  background: var(--bg-surface);
   border: 1px solid #323c52;
   border-radius: 6px;
   padding: 3px;
@@ -1380,7 +1380,7 @@ onBeforeUnmount(() => {
   appearance: none;
   border: none;
   background: transparent;
-  color: #f1f5f9;
+  color: var(--text-primary);
   font-size: 11px;
   padding: 4px 5px;
   border-radius: 4px;
@@ -1399,7 +1399,7 @@ onBeforeUnmount(() => {
 .suggest-pos {
   font-size: 9px;
   font-weight: 700;
-  color: #94a3b8;
+  color: var(--text-secondary);
   flex-shrink: 0;
 }
 
@@ -1412,7 +1412,7 @@ onBeforeUnmount(() => {
 
 .suggest-team {
   font-size: 10px;
-  color: #64748b;
+  color: var(--text-muted);
   flex-shrink: 0;
 }
 
@@ -1445,7 +1445,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #242a38;
   border-radius: 6px;
   padding: 4px 6px;
@@ -1464,7 +1464,7 @@ onBeforeUnmount(() => {
 
 .keeper-name {
   font-size: 11px;
-  color: #f1f5f9;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1476,7 +1476,7 @@ onBeforeUnmount(() => {
   appearance: none;
   border: none;
   background: transparent;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 14px;
   line-height: 1;
   padding: 0 4px;
@@ -1491,7 +1491,7 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #262c3a;
   border-radius: 8px;
   padding: 3px;
@@ -1501,7 +1501,7 @@ onBeforeUnmount(() => {
   appearance: none;
   border: 1px solid transparent;
   background: transparent;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
   padding: 5px 4px;
@@ -1511,20 +1511,20 @@ onBeforeUnmount(() => {
 }
 
 .seg-btn:hover {
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .seg-btn.active {
   background: #232c3f;
   border-color: #394764;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .link-toggle {
   appearance: none;
   border: none;
   background: transparent;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
   padding: 2px 0;
@@ -1533,14 +1533,14 @@ onBeforeUnmount(() => {
 }
 
 .link-toggle:hover {
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .seat-grid {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  background: #12161f;
+  background: var(--bg-inset);
   border: 1px solid #262c3a;
   border-radius: 7px;
   padding: 6px 8px;
@@ -1555,7 +1555,7 @@ onBeforeUnmount(() => {
 .seat-label {
   font-size: 10px;
   font-weight: 700;
-  color: #94a3b8;
+  color: var(--text-secondary);
   width: 28px;
   flex-shrink: 0;
 }
@@ -1572,7 +1572,7 @@ onBeforeUnmount(() => {
 
 .seat-val {
   font-size: 10px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   width: 30px;
   text-align: right;
   flex-shrink: 0;
@@ -1619,7 +1619,7 @@ onBeforeUnmount(() => {
   padding: 2px 6px;
   border-radius: 999px;
   background: rgba(148, 163, 184, 0.14);
-  color: #94a3b8;
+  color: var(--text-secondary);
   border: 1px solid rgba(148, 163, 184, 0.24);
 }
 
@@ -1631,13 +1631,13 @@ onBeforeUnmount(() => {
 
 .status-pill.is-warn {
   background: rgba(245, 158, 11, 0.14);
-  color: #fbbf24;
+  color: var(--accent-amber);
   border-color: rgba(245, 158, 11, 0.35);
 }
 
 .status-pill.is-err {
   background: rgba(251, 113, 133, 0.14);
-  color: #fb7185;
+  color: var(--accent-rose);
   border-color: rgba(251, 113, 133, 0.35);
 }
 

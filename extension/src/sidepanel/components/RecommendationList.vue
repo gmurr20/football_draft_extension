@@ -156,12 +156,12 @@ function handleMarkDrafted(playerId: number, byMe: boolean): void {
   padding: 8px 9px;
   min-height: 170px;
   border-radius: var(--radius-lg, 8px);
-  background: var(--bg-surface, #181c25);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--bg-surface, var(--bg-surface));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
 }
 
 .rec-skeleton.is-hero {
-  background: var(--bg-hero, #1c2230);
+  background: var(--bg-hero, var(--bg-hero));
   border-color: rgba(52, 211, 153, 0.22);
 }
 
@@ -177,14 +177,14 @@ function handleMarkDrafted(playerId: number, byMe: boolean): void {
   gap: 5px;
   padding: 6px 7px;
   border-radius: var(--radius-md, 6px);
-  background: var(--bg-inset, #12161f);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--bg-inset, var(--bg-inset));
+  border: 1px solid var(--border-subtle, var(--border-subtle));
 }
 
 .skel-pill {
   font-size: 10px;
   font-weight: 700;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted));
   padding: 1px 5px;
   border-radius: var(--radius-sm, 4px);
   background: rgba(148, 163, 184, 0.1);
