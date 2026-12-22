@@ -311,11 +311,11 @@ async function onRanksFileChange(event: Event): Promise<void> {
         <button
           type="button"
           class="ctrl-btn reset-ctrl"
-          :disabled="props.isAutoBacktesting || currentCursor === 0"
+          :disabled="props.isAutoBacktesting"
           title="Reset replay back to Pick 1"
           @click="emit('set-replay-seat', props.userSlot)"
         >
-          Reset
+          ↺ Reset Draft
         </button>
       </div>
 
@@ -740,8 +740,8 @@ async function onRanksFileChange(event: Event): Promise<void> {
 /* Step / Jump Action Buttons */
 .controls-row {
   display: grid;
-  grid-template-columns: auto 1fr 1fr auto;
-  gap: 5px;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 
 .auto-ctrl {
@@ -755,15 +755,13 @@ async function onRanksFileChange(event: Event): Promise<void> {
 }
 
 .reset-ctrl {
-  background: var(--bg-inset);
-  border-color: var(--border-strong);
-  color: var(--text-secondary);
+  background: var(--accent-rose-bg);
+  border-color: var(--accent-rose-border);
+  color: var(--accent-rose);
 }
 
 .reset-ctrl:hover:not(:disabled) {
-  color: var(--accent-rose);
-  border-color: var(--accent-rose-border);
-  background: var(--accent-rose-bg);
+  background: rgba(189, 75, 64, 0.2);
 }
 
 .grade-card {
