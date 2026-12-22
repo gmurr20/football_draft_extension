@@ -830,14 +830,15 @@ export function parseEspnWsPickFrame(rawText: string): EspnWsPickFrame | null {
 
   // Case C: Space/pipe-delimited ESPN draft token frame:
   // e.g. `SELECTED <teamSlot> <playerId> <pickNo>` or `SELECTED <pickNo> <playerId> <teamSlot>`
-  // Convention: ESPN player IDs are typically >= 10000 (4-7+ digits), while pickNo is 1..400 and teamSlot is 0..19.
+  // Convention: ESPN player IDs are typically 4-8 digits (or negative -16001..-16034 for D/ST),
+  // epoch timestamps are 10-13 digits (skip), pickNo is 1..400, and teamSlot is 0..19.
   const parts = trimmed.split(/[\s|:,]+/).filter(Boolean);
   const actionIdx = parts.findIndex((p) => p === 'SELECTED' || p === 'AUTOPICK');
   if (actionIdx === -1) return null;
 
   const numericTokens = parts
     .slice(actionIdx + 1)
-    .filter((tok) => /^\d+$/.test(tok));
+    .filter((tok) => /^-?\d+$/.test(tok));
 
   if (numericTokens.length === 0) return null;
 
@@ -847,9 +848,12 @@ export function parseEspnWsPickFrame(rawText: string): EspnWsPickFrame | null {
   for (const tok of numericTokens) {
     const n = Number(tok);
     if (!Number.isFinite(n)) continue;
-    if (tok.length >= 5 && result.playerId === undefined) {
+    const absDigits = tok.startsWith('-') ? tok.slice(1) : tok;
+    // Skip 10+ digit unix timestamps (seconds or ms)
+    if (absDigits.length >= 10) continue;
+    if ((n < 0 || absDigits.length >= 4) && result.playerId === undefined) {
       result.playerId = tok;
-    } else {
+    } else if (n >= 0) {
       smallNumbers.push(Math.floor(n));
     }
   }

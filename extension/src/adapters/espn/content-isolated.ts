@@ -305,7 +305,10 @@ export function startEspnIsolatedObserver(): () => void {
             }),
           },
         });
-        if (!resp.ok) continue;
+        if (!resp.ok) {
+          console.warn('[Draft Copilot ESPN] players_wl failed:', resp.status, 'sampleIds:', chunk.slice(0, 5));
+          continue;
+        }
         type EspnPlayerSummary = {
           id?: number;
           fullName?: string;
@@ -320,6 +323,7 @@ export function startEspnIsolatedObserver(): () => void {
         const list: EspnPlayerEntry[] = Array.isArray(payload)
           ? payload
           : (payload.players ?? []);
+        let resolvedCount = 0;
         for (const entry of list) {
           const inner: EspnPlayerSummary = entry.player ?? entry;
           const pid = entry.id ?? inner.id;
@@ -328,8 +332,10 @@ export function startEspnIsolatedObserver(): () => void {
             const posLabel =
               ESPN_POS_ID_TO_LABEL[inner.defaultPositionId ?? -1] ?? '';
             espnPlayerCache.set(pid, { fullName, posLabel });
+            resolvedCount += 1;
           }
         }
+        console.info('[Draft Copilot ESPN] players_wl resolved', resolvedCount, 'of', chunk.length, 'sampleIds:', chunk.slice(0, 5));
       } catch {
         // Ignore transient lookup errors
       }
@@ -477,6 +483,9 @@ export function startEspnIsolatedObserver(): () => void {
 
     // Support multi-line catch-up bursts separated by newlines
     const lines = data.frame.split(/\r?\n/);
+    if (wsPicksByKey.size < 3 && lines.length > 0) {
+      console.info('[Draft Copilot ESPN] WS sample line:', lines[0].slice(0, 120));
+    }
     let added = false;
     for (const line of lines) {
       const parsed = parseEspnWsPickFrame(line);

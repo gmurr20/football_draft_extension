@@ -123,14 +123,14 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
     </div>
 
     <div
-      v-for="notice in unmatchedNotices"
+      v-for="notice in unmatchedNotices.slice(0, 3)"
       :key="notice.pickNo"
       class="unmatched-toast"
       role="status"
     >
       <span class="unmatched-text">
         <strong>Unmatched #{{ notice.pickNo }}:</strong>
-        {{ notice.rawPlayerName }}
+        {{ notice.rawPlayerName || (notice.externalId ? `ESPN ID ${notice.externalId}` : 'Unknown') }}
         <template v-if="notice.rawPos || notice.rawTeam">
           ({{ [notice.rawPos, notice.rawTeam].filter(Boolean).join(' · ') }})
         </template>
@@ -142,6 +142,19 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
         @click="dismissUnmatched(notice.pickNo)"
       >
         ✕
+      </button>
+    </div>
+    <div v-if="unmatchedNotices.length > 3" class="unmatched-toast" role="status">
+      <span class="unmatched-text">
+        +{{ unmatchedNotices.length - 3 }} more unmatched picks
+      </span>
+      <button
+        type="button"
+        class="toast-dismiss"
+        aria-label="Clear all unmatched picks"
+        @click="[...unmatchedNotices].forEach((n) => dismissUnmatched(n.pickNo))"
+      >
+        Clear all
       </button>
     </div>
 
