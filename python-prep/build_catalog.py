@@ -847,6 +847,251 @@ def ingest_fbg_csv(csv_path: Path, max_players: int = 440) -> list[dict[str, Any
     return selected
 
 
+def _link_single_team_handcuffs(players: list[dict[str, Any]], ppr_fn: Any) -> None:
+    """Link strictly 1 primary RB2 handcuff per NFL team (capped <= 0.90x starter PPG)."""
+    team_rbs: dict[str, list[tuple[dict[str, Any], float]]] = {}
+    for rec in players:
+        rec["starter_id"] = -1
+        rec["contingent_stats"] = None
+        if rec["pos_id"] == 1 and rec["team"] != "FA":
+            team_rbs.setdefault(rec["team"], []).append((rec, ppr_fn(rec["raw_stats"])))
+
+    for team_list in team_rbs.values():
+        team_list.sort(key=lambda item: item[1], reverse=True)
+        if len(team_list) < 2:
+            continue
+        starter, starter_ppg = team_list[0]
+        if starter_ppg < 11.5:
+            continue
+        for rec, base_ppg in team_list[1:]:
+            if base_ppg < 2.5 or base_ppg >= starter_ppg:
+                continue
+            target_cont = min(base_ppg + 0.50 * starter_ppg, starter_ppg * 0.90)
+            if target_cont >= base_ppg + 1.5:
+                rec["starter_id"] = starter["id"]
+                rec["contingent_stats"] = scale_stats(rec["raw_stats"], target_cont / base_ppg)
+                break
+
+
+def _calc_ppr_ppg(st: dict[str, float]) -> float:
+    return (
+        st.get("pass_yds", 0.0) * 0.04
+        + st.get("pass_td", 0.0) * 4.0
+        - st.get("interceptions", 0.0) * 2.0
+        + st.get("rush_yds", 0.0) * 0.1
+        + st.get("rush_td", 0.0) * 6.0
+        + st.get("rec", 0.0) * 1.0
+        + st.get("rec_yds", 0.0) * 0.1
+        + st.get("rec_td", 0.0) * 6.0
+        - st.get("fumbles_lost", 0.0) * 2.0
+        + st.get("two_pt_conv", 0.0) * 2.0
+        + st.get("fg_0_39", 0.0) * 3.0
+        + st.get("fg_40_49", 0.0) * 4.0
+        + st.get("fg_50_plus", 0.0) * 5.0
+        + st.get("xp_made", 0.0) * 1.0
+        + st.get("dst_base_ppg", 0.0)
+    )
+
+
+def ingest_sleeper_json(json_path: Path, max_players: int = 440) -> list[dict[str, Any]]:
+    """Ingest Sleeper full-season raw-stat projections JSON into normalized weekly catalog records."""
+    pos_map = {"QB": 0, "RB": 1, "WR": 2, "TE": 3, "K": 4, "DEF": 5}
+    base_inj = {0: 0.085, 1: 0.130, 2: 0.100, 3: 0.105, 4: 0.025, 5: 0.0}
+    team_aliases = {"JAC": "JAX", "WSH": "WAS", "LA": "LAR"}
+
+    rows = json.loads(json_path.read_text(encoding="utf-8"))
+    raw_records: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+
+    for row in rows:
+        pl = row.get("player") or {}
+        pos_str = str(pl.get("position") or "").upper()
+        if pos_str not in pos_map:
+            continue
+        pos_id = pos_map[pos_str]
+        stats = row.get("stats") or {}
+        pts_ppr = float(stats.get("pts_ppr") or stats.get("pts_std") or 0.0)
+        if pts_ppr <= 0.0:
+            continue
+
+        first = str(pl.get("first_name") or "").strip()
+        last = str(pl.get("last_name") or "").strip()
+        raw_name = f"{first} {last}".strip()
+        if not raw_name:
+            continue
+        name = normalize_fbg_name(raw_name, pos_id)
+        if name.lower() in seen_names:
+            continue
+        seen_names.add(name.lower())
+
+        raw_team = str(pl.get("team") or "FA").strip().upper()
+        team = team_aliases.get(raw_team, raw_team)
+        bye_week = TEAM_BYE_MAP.get(team, 10)
+        if bye_week <= 0:
+            bye_week = 10
+
+        games_denom = 17.0
+        st = zero_stats()
+        if pos_id == 5:
+            raw_dst_ppg = pts_ppr / games_denom
+            reg_dst_ppg = 7.4 + 0.50 * (raw_dst_ppg - 7.4)
+            st["dst_base_ppg"] = reg_dst_ppg
+        elif pos_id == 4:
+            raw_k_ppg = pts_ppr / games_denom
+            reg_k_ppg = 7.7 + 0.45 * (raw_k_ppg - 7.7)
+            fg39 = (
+                float(stats.get("fgm_0_19") or 0.0)
+                + float(stats.get("fgm_20_29") or 0.0)
+                + float(stats.get("fgm_30_39") or 0.0)
+            ) / games_denom
+            fg49 = float(stats.get("fgm_40_49") or 0.0) / games_denom
+            fg50 = float(stats.get("fgm_50p") or 0.0) / games_denom
+            xpm = float(stats.get("xpm") or 0.0) / games_denom
+            raw_sum = fg39 * 3.0 + fg49 * 4.0 + fg50 * 5.0 + xpm
+            if raw_sum > 0.5:
+                ratio = reg_k_ppg / raw_sum
+                st["fg_0_39"] = fg39 * ratio
+                st["fg_40_49"] = fg49 * ratio
+                st["fg_50_plus"] = fg50 * ratio
+                st["xp_made"] = xpm * ratio
+            else:
+                st["fg_0_39"] = (reg_k_ppg * 0.34) / 3.0
+                st["fg_40_49"] = (reg_k_ppg * 0.25) / 4.0
+                st["fg_50_plus"] = (reg_k_ppg * 0.15) / 5.0
+                st["xp_made"] = reg_k_ppg * 0.26
+        else:
+            st.update({
+                "pass_yds": float(stats.get("pass_yd") or 0.0) / games_denom,
+                "pass_td": float(stats.get("pass_td") or 0.0) / games_denom,
+                "interceptions": float(stats.get("pass_int") or 0.0) / games_denom,
+                "rush_yds": float(stats.get("rush_yd") or 0.0) / games_denom,
+                "rush_td": float(stats.get("rush_td") or 0.0) / games_denom,
+                "rec": float(stats.get("rec") or 0.0) / games_denom,
+                "rec_yds": float(stats.get("rec_yd") or 0.0) / games_denom,
+                "rec_td": float(stats.get("rec_td") or 0.0) / games_denom,
+                "fumbles_lost": float(stats.get("fum_lost") or 0.0) / games_denom,
+                "two_pt_conv": (
+                    float(stats.get("pass_2pt") or 0.0)
+                    + float(stats.get("rush_2pt") or 0.0)
+                    + float(stats.get("rec_2pt") or 0.0)
+                ) / games_denom,
+            })
+
+        adp = float(stats.get("adp_ppr") or 999.0)
+        if adp >= 900.0 or adp <= 0.0:
+            adp = 400.0 - min(pts_ppr, 350.0)
+
+        ppr_ppg = _calc_ppr_ppg(st)
+        if pos_id in (4, 5):
+            upside_boost = 1.06
+            breakout_prob = 0.05
+        else:
+            upside_boost = 1.18 if adp > 75.0 else 1.12
+            breakout_prob = 0.20 if adp > 75.0 else 0.12
+
+        raw_records.append({
+            "id": 0,
+            "name": name,
+            "team": team,
+            "pos_id": pos_id,
+            "bye_week": bye_week,
+            "external_ids": {
+                "sleeper_id": str(row.get("player_id") or team),
+                "espn_id": None,
+            },
+            "raw_stats": round_stats(st),
+            "contingent_stats": None,
+            "ceiling_stats": scale_stats(st, upside_boost),
+            "starter_id": -1,
+            "injury_prob": round(base_inj[pos_id], 3),
+            "breakout_prob": round(breakout_prob, 3),
+            "consensus_adp": round(max(adp, 1.0), 1),
+            "_sort_key": (adp if adp < 350.0 else 500.0 - ppr_ppg, -ppr_ppg),
+        })
+
+    raw_records.sort(key=lambda r: r["_sort_key"])
+    selected = list(raw_records[:max_players])
+    selected_names = {r["name"] for r in selected}
+    for pos_extra in (4, 5):
+        extras = [r for r in raw_records[max_players:] if r["pos_id"] == pos_extra and r["name"] not in selected_names]
+        for r in extras:
+            if len(selected) < 512:
+                selected.append(r)
+                selected_names.add(r["name"])
+
+    for idx, rec in enumerate(selected):
+        rec["id"] = idx
+        rec.pop("_sort_key", None)
+
+    _link_single_team_handcuffs(selected, _calc_ppr_ppg)
+    return selected
+
+
+def blend_consensus_catalog(
+    fbg_players: list[dict[str, Any]],
+    sleeper_players: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Blend Footballguys 2026 + Sleeper 2026 into an aggregated consensus catalog.
+
+    Preserves Sleeper's true per-player raw stat ratios (rushing vs. receiving vs. passing)
+    while averaging weekly PPR totals and ADP 50/50 on matched players so single-site outliers
+    are smoothed out cleanly.
+    """
+    sleeper_by_name = {p["name"].lower(): p for p in sleeper_players}
+    blended: list[dict[str, Any]] = []
+
+    for fbg in fbg_players:
+        slp = sleeper_by_name.get(fbg["name"].lower())
+        if slp and slp["pos_id"] == fbg["pos_id"]:
+            fbg_ppg = _calc_ppr_ppg(fbg["raw_stats"])
+            slp_ppg = _calc_ppr_ppg(slp["raw_stats"])
+            target_ppg = 0.5 * fbg_ppg + 0.5 * slp_ppg
+            if slp_ppg > 0.25:
+                st = scale_stats(slp["raw_stats"], target_ppg / slp_ppg)
+            else:
+                st = dict(fbg["raw_stats"])
+
+            # Average ADP when Sleeper has a real draft ADP (< 300)
+            slp_adp = float(slp["consensus_adp"])
+            fbg_adp = float(fbg["consensus_adp"])
+            adp = 0.5 * fbg_adp + 0.5 * slp_adp if slp_adp < 300.0 else fbg_adp
+
+            # Scale ceiling proportionally to blended raw_stats
+            fbg_ceil_ratio = (
+                _calc_ppr_ppg(fbg["ceiling_stats"]) / max(fbg_ppg, 0.5)
+                if fbg.get("ceiling_stats")
+                else 1.12
+            )
+            ceil_ratio = min(max(fbg_ceil_ratio, 1.06), 1.32)
+
+            blended.append({
+                "id": 0,
+                "name": fbg["name"],
+                "team": fbg["team"] if fbg["team"] != "FA" else slp["team"],
+                "pos_id": fbg["pos_id"],
+                "bye_week": fbg["bye_week"] or slp["bye_week"] or 10,
+                "external_ids": {
+                    "sleeper_id": slp["external_ids"].get("sleeper_id") or fbg["external_ids"].get("sleeper_id"),
+                    "espn_id": fbg["external_ids"].get("espn_id"),
+                },
+                "raw_stats": round_stats(st),
+                "contingent_stats": None,
+                "ceiling_stats": scale_stats(st, ceil_ratio),
+                "starter_id": -1,
+                "injury_prob": round(0.5 * fbg["injury_prob"] + 0.5 * slp["injury_prob"], 3),
+                "breakout_prob": round(0.5 * fbg["breakout_prob"] + 0.5 * slp["breakout_prob"], 3),
+                "consensus_adp": round(max(adp, 1.0), 1),
+            })
+        else:
+            blended.append(json.loads(json.dumps(fbg)))
+
+    blended.sort(key=lambda r: (r["consensus_adp"], -_calc_ppr_ppg(r["raw_stats"]), r["name"]))
+    for idx, rec in enumerate(blended):
+        rec["id"] = idx
+    _link_single_team_handcuffs(blended, _calc_ppr_ppg)
+    return blended
+
+
 def sync_league_keeper_ids(players: list[dict[str, Any]], league_path: Path) -> None:
     if not league_path.exists():
         return
@@ -871,6 +1116,12 @@ def main() -> None:
         help="Footballguys preseason raw-stat or rankings CSV file to ingest.",
     )
     parser.add_argument(
+        "--sleeper-json",
+        type=Path,
+        default=Path("data/sleeper-2026-projections.json"),
+        help="Sleeper 2026 preseason raw-stat projections JSON path.",
+    )
+    parser.add_argument(
         "--out",
         type=Path,
         default=Path("data/sample-catalog.json"),
@@ -890,9 +1141,38 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    fbg_players: list[dict[str, Any]] | None = None
+    sleeper_players: list[dict[str, Any]] | None = None
+
     if args.fbg_csv and args.fbg_csv.exists():
-        players = ingest_fbg_csv(args.fbg_csv)
+        fbg_players = ingest_fbg_csv(args.fbg_csv)
+    if args.sleeper_json and args.sleeper_json.exists():
+        sleeper_players = ingest_sleeper_json(args.sleeper_json)
+
+    # Emit standalone FBG & Sleeper catalogs for the extension dropdown when present
+    if fbg_players is not None:
+        fbg_payload = build_catalog_payload(fbg_players)
+        fbg_payload["source"] = "footballguys-2026-preseason"
+        fbg_out = Path("extension/public/data/fbg-2026-catalog.json")
+        fbg_out.parent.mkdir(parents=True, exist_ok=True)
+        fbg_out.write_text(json.dumps(fbg_payload, indent=2) + "\n", encoding="utf-8")
+
+    if sleeper_players is not None:
+        slp_payload = build_catalog_payload(sleeper_players)
+        slp_payload["source"] = "sleeper-2026-preseason-raw"
+        slp_out = Path("extension/public/data/sleeper-2026-catalog.json")
+        slp_out.parent.mkdir(parents=True, exist_ok=True)
+        slp_out.write_text(json.dumps(slp_payload, indent=2) + "\n", encoding="utf-8")
+
+    if fbg_players is not None and sleeper_players is not None:
+        players = blend_consensus_catalog(fbg_players, sleeper_players)
+        source_tag = "consensus-2026-fbg-sleeper"
+    elif fbg_players is not None:
+        players = fbg_players
         source_tag = "footballguys-2026-preseason-consensus"
+    elif sleeper_players is not None:
+        players = sleeper_players
+        source_tag = "sleeper-2026-preseason-raw"
     else:
         players = build_baseline_players()
         source_tag = "draft-copilot-baseline-v1"

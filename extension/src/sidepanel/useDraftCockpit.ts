@@ -356,10 +356,16 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     );
   });
 
+  const BUNDLED_CATALOG_IDS = new Set([
+    DEFAULT_CATALOG_ID,
+    'bundled-sleeper-2026',
+    'bundled-fbg-2026',
+  ]);
+
   function buildCustomCatalogMap(): StoredCatalogMap {
     const map: StoredCatalogMap = {};
     for (const entry of catalogs.value) {
-      if (entry.id === DEFAULT_CATALOG_ID) continue;
+      if (BUNDLED_CATALOG_IDS.has(entry.id)) continue;
       map[entry.id] = entry;
     }
     return map;
@@ -708,7 +714,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
       pool = new SimWorkerPool();
     }
 
-    // 1. Load bundled default catalog
+    // 1. Load bundled preseason catalogs (Consensus 2026, Sleeper 2026 Raw, Footballguys 2026)
     try {
       const url = resolveBundledDataUrl('data/default-catalog.json', options.defaultCatalogUrl);
       const response = await fetch(url);
@@ -716,13 +722,38 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
         throw new Error(`Failed to fetch bundled catalog (${response.status} ${response.statusText})`);
       }
       const bundledCatalog = (await response.json()) as Catalog;
-      const bundledEntry: CatalogEntry = {
-        id: DEFAULT_CATALOG_ID,
-        label: `Baseline (${bundledCatalog.season})`,
-        source: bundledCatalog.source,
-        generatedAt: bundledCatalog.generated_at,
-        catalog: bundledCatalog,
-      };
+      const bundledEntries: CatalogEntry[] = [
+        {
+          id: DEFAULT_CATALOG_ID,
+          label: `Consensus ${bundledCatalog.season} (FBG + Sleeper)`,
+          source: bundledCatalog.source,
+          generatedAt: bundledCatalog.generated_at,
+          catalog: bundledCatalog,
+        },
+      ];
+
+      const extraBundled: Array<{ id: string; label: string; file: string }> = [
+        { id: 'bundled-sleeper-2026', label: 'Sleeper 2026 (Raw Stats)', file: 'data/sleeper-2026-catalog.json' },
+        { id: 'bundled-fbg-2026', label: 'Footballguys 2026', file: 'data/fbg-2026-catalog.json' },
+      ];
+      await Promise.all(
+        extraBundled.map(async (item) => {
+          try {
+            const resp = await fetch(resolveBundledDataUrl(item.file));
+            if (!resp.ok) return;
+            const parsed = (await resp.json()) as Catalog;
+            bundledEntries.push({
+              id: item.id,
+              label: item.label,
+              source: parsed.source,
+              generatedAt: parsed.generated_at,
+              catalog: parsed,
+            });
+          } catch {
+            // Optional secondary preset
+          }
+        })
+      );
 
       // 2. Restore persisted catalogs & active catalog ID
       const [storedCatalogs, storedActiveId, storedLeague, storedDraft, storedSim] =
@@ -735,9 +766,9 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
         ]);
 
       const customEntries: StoredCatalogEntry[] = storedCatalogs
-        ? Object.values(storedCatalogs)
+        ? Object.values(storedCatalogs).filter((c) => !BUNDLED_CATALOG_IDS.has(c.id))
         : [];
-      catalogs.value = [bundledEntry, ...customEntries];
+      catalogs.value = [...bundledEntries, ...customEntries];
 
       if (storedActiveId && catalogs.value.some((c) => c.id === storedActiveId)) {
         activeCatalogId.value = storedActiveId;
@@ -886,6 +917,17 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     initializedKey = '';
     try {
       await saveActiveCatalogId(id);
+      // Re-map ESPN 2026 host rankings onto the newly selected catalog's player IDs
+      if (catalog.value) {
+        const espnResp = await fetch(resolveBundledDataUrl('data/espn-2026-ppr-rankings.json'));
+        if (espnResp.ok) {
+          const order = parseEspnHostRankings(await espnResp.text(), catalog.value);
+          if (order.length > 0) {
+            draftState.value = setHostBoardOrder(draftState.value, order);
+            await saveDraftState(draftState.value);
+          }
+        }
+      }
     } catch (err) {
       errorBanner.value = err instanceof Error ? err.message : String(err);
     }
