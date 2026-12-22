@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="Draft Copilot Logo" width="220" />
+</p>
+
 # Draft Copilot
 
 Self-contained **Manifest V3 Chrome Side Panel extension** running a full-board **Rust → WebAssembly** Common Random Numbers (CRN) fantasy football draft simulator across dedicated Web Workers—zero backend servers, zero local daemons, and 100% format-agnostic math.

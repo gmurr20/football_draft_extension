@@ -62,49 +62,49 @@
     {
       "team_slot": 0,
       "round": 6,
-      "player_id": 23,
+      "player_id": 41,
       "player_name": "Bucky Irving"
     },
     {
       "team_slot": 1,
       "round": 5,
-      "player_id": 14,
+      "player_id": 74,
       "player_name": "Brian Thomas Jr."
     },
     {
       "team_slot": 2,
       "round": 8,
-      "player_id": 21,
+      "player_id": 32,
       "player_name": "Ladd McConkey"
     },
     {
       "team_slot": 3,
       "round": 4,
-      "player_id": 15,
+      "player_id": 10,
       "player_name": "Brock Bowers"
     },
     {
       "team_slot": 4,
       "round": 7,
-      "player_id": 29,
+      "player_id": 9,
       "player_name": "Chase Brown"
     },
     {
       "team_slot": 5,
       "round": 9,
-      "player_id": 26,
+      "player_id": 7,
       "player_name": "Jaxon Smith-Njigba"
     },
     {
       "team_slot": 6,
       "round": 6,
-      "player_id": 31,
+      "player_id": 81,
       "player_name": "Jayden Daniels"
     },
     {
       "team_slot": 7,
       "round": 10,
-      "player_id": 79,
+      "player_id": 106,
       "player_name": "Bo Nix"
     },
     {
@@ -116,19 +116,19 @@
     {
       "team_slot": 9,
       "round": 5,
-      "player_id": 20,
+      "player_id": 22,
       "player_name": "Trey McBride"
     },
     {
       "team_slot": 10,
       "round": 4,
-      "player_id": 25,
+      "player_id": 21,
       "player_name": "Kyren Williams"
     },
     {
       "team_slot": 11,
       "round": 11,
-      "player_id": 89,
+      "player_id": 225,
       "player_name": "Tyrone Tracy Jr."
     }
   ]

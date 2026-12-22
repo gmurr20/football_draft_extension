@@ -605,11 +605,31 @@ def build_catalog_payload(players: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def ingest_fbg_csv(csv_path: Path) -> list[dict[str, Any]]:
+def normalize_fbg_name(name: str, pos_id: int) -> str:
+    if pos_id == 5:
+        # Convert "Houston Texans" -> "Texans D/ST", "San Francisco 49ers" -> "49ers D/ST"
+        short = name.strip().split()[-1]
+        if not short.upper().endswith("D/ST"):
+            return f"{short} D/ST"
+        return name.strip()
+    aliases = {
+        "Ken Walker III": "Kenneth Walker III",
+        "Patrick Mahomes II": "Patrick Mahomes",
+        "Michael Pittman Jr": "Michael Pittman Jr.",
+        "Brian Robinson Jr": "Brian Robinson Jr.",
+        "Tre' Harris": "Tre Harris",
+    }
+    return aliases.get(name.strip(), name.strip())
+
+
+def ingest_fbg_csv(csv_path: Path, max_players: int = 440) -> list[dict[str, Any]]:
     """Ingest a Footballguys preseason raw-stat CSV or rankings CSV into raw weekly stat records."""
     import csv
 
-    pos_map = {"QB": 0, "RB": 1, "WR": 2, "TE": 3, "PK": 4, "K": 4, "DEF": 5, "DST": 5, "D/ST": 5}
+    pos_map = {
+        "QB": 0, "RB": 1, "WR": 2, "TE": 3,
+        "PK": 4, "K": 4, "DEF": 5, "DST": 5, "D/ST": 5, "TD": 5,
+    }
     raw_records: list[dict[str, Any]] = []
     with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
@@ -619,18 +639,20 @@ def ingest_fbg_csv(csv_path: Path) -> list[dict[str, Any]]:
             if pos_letters not in pos_map:
                 continue
             pos_id = pos_map[pos_letters]
-            name = (
-                row.get("Player")
+            raw_name = (
+                row.get("name")
+                or row.get("Player")
                 or f"{row.get('first', '').strip()} {row.get('last', '').strip()}"
             ).strip()
-            if not name:
+            if not raw_name:
                 continue
+            name = normalize_fbg_name(raw_name, pos_id)
             team = (row.get("team") or row.get("Team") or "FA").strip().upper()
-            gp = max(float(row.get("GP") or row.get("Games") or 16.0), 1.0)
-            inj_prob = min(max(1.0 - (gp / 17.0), 0.02), 0.30)
-            bye_col = row.get("Bye")
-            if bye_col and bye_col.strip().isdigit():
-                bye_week = int(bye_col.strip())
+            gp = max(float(row.get("GP") or row.get("Games") or row.get("games") or 16.0), 1.0)
+            inj_prob = min(max(1.0 - (gp / 17.0), 0.02 if pos_id != 5 else 0.0), 0.30)
+            bye_col = (row.get("Bye") or row.get("bye") or "").strip()
+            if bye_col.isdigit():
+                bye_week = int(bye_col)
             else:
                 bye_week = next(
                     (w for w in range(5, 15) if str(row.get(str(w), "1")).strip() in ("0", "0.0", "")),
@@ -655,41 +677,120 @@ def ingest_fbg_csv(csv_path: Path) -> list[dict[str, Any]]:
                     "xp_made": float(row.get("EPM") or 0.0) / gp,
                 })
             else:
-                ppr_ppg = float(row.get("Points") or 0.0) / gp
+                # Decompose Footballguys PPR seasonal projection (Points / Games) into realistic
+                # active-game raw stat shares whose exact PPR weekly score equals Points / Games.
+                ppr_ppg = max(float(row.get("Points") or row.get("points") or 0.0) / gp, 0.0)
                 if pos_id == 0:
-                    st.update({"pass_yds": ppr_ppg * 11.2, "pass_td": ppr_ppg * 0.082, "interceptions": 0.55, "rush_yds": ppr_ppg * 1.1, "rush_td": ppr_ppg * 0.015})
+                    # 0.04*pass_yds + 4*pass_td - 2*int + 0.1*rush_yds + 6*rush_td == ppr_ppg
+                    ints = 0.55 if ppr_ppg >= 12.0 else 0.35
+                    gross = ppr_ppg + 2.0 * ints
+                    st.update({
+                        "pass_yds": (gross * 0.48) / 0.04,
+                        "pass_td": (gross * 0.33) / 4.0,
+                        "interceptions": ints,
+                        "rush_yds": (gross * 0.11) / 0.10,
+                        "rush_td": (gross * 0.08) / 6.0,
+                    })
                 elif pos_id == 1:
-                    st.update({"rush_yds": ppr_ppg * 3.8, "rush_td": ppr_ppg * 0.032, "rec": ppr_ppg * 0.19, "rec_yds": ppr_ppg * 1.45, "rec_td": ppr_ppg * 0.009})
+                    # 0.1*rush_yds + 6*rush_td + 1.0*rec + 0.1*rec_yds + 6*rec_td == ppr_ppg
+                    st.update({
+                        "rush_yds": (ppr_ppg * 0.40) / 0.10,
+                        "rush_td": (ppr_ppg * 0.22) / 6.0,
+                        "rec": ppr_ppg * 0.18,
+                        "rec_yds": (ppr_ppg * 0.14) / 0.10,
+                        "rec_td": (ppr_ppg * 0.06) / 6.0,
+                    })
                 elif pos_id == 2:
-                    st.update({"rec": ppr_ppg * 0.34, "rec_yds": ppr_ppg * 4.45, "rec_td": ppr_ppg * 0.031, "rush_yds": 0.8})
+                    st.update({
+                        "rec": ppr_ppg * 0.33,
+                        "rec_yds": (ppr_ppg * 0.46) / 0.10,
+                        "rec_td": (ppr_ppg * 0.21) / 6.0,
+                    })
                 elif pos_id == 3:
-                    st.update({"rec": ppr_ppg * 0.37, "rec_yds": ppr_ppg * 4.10, "rec_td": ppr_ppg * 0.032})
+                    st.update({
+                        "rec": ppr_ppg * 0.36,
+                        "rec_yds": (ppr_ppg * 0.43) / 0.10,
+                        "rec_td": (ppr_ppg * 0.21) / 6.0,
+                    })
                 elif pos_id == 4:
-                    st.update({"fg_0_39": ppr_ppg * 0.10, "fg_40_49": ppr_ppg * 0.06, "fg_50_plus": ppr_ppg * 0.035, "xp_made": ppr_ppg * 0.28})
+                    # 3*fg39 + 4*fg49 + 5*fg50 + 1*xp == ppr_ppg
+                    st.update({
+                        "fg_0_39": (ppr_ppg * 0.34) / 3.0,
+                        "fg_40_49": (ppr_ppg * 0.25) / 4.0,
+                        "fg_50_plus": (ppr_ppg * 0.15) / 5.0,
+                        "xp_made": ppr_ppg * 0.26,
+                    })
                 else:
                     st.update({"dst_base_ppg": ppr_ppg})
 
-            adp_raw = str(row.get("ADP") or (idx + 1)).strip()
-            adp = float(adp_raw) if adp_raw.replace(".", "", 1).isdigit() else float(idx + 1)
-            upside_boost = 1.16 + 0.02 * float(row.get("Upside") or 1.0)
+            adp_raw = str(row.get("ADP") or row.get("adp") or "").strip()
+            rank_raw = str(row.get("rank") or (idx + 1)).strip()
+            fallback_adp = float(rank_raw) if rank_raw.replace(".", "", 1).isdigit() else float(idx + 1)
+            adp = float(adp_raw) if adp_raw.replace(".", "", 1).isdigit() else fallback_adp
+
+            upside_raw = str(row.get("Upside") or row.get("upside") or "").strip()
+            upside_val = float(upside_raw) if upside_raw.replace(".", "", 1).isdigit() else 1.0
+            upside_boost = 1.12 + 0.03 * upside_val
+
             raw_records.append({
-                "id": len(raw_records),
+                "id": 0,
                 "name": name,
                 "team": team,
                 "pos_id": pos_id,
                 "bye_week": bye_week,
-                "external_ids": {"sleeper_id": row.get("id") or f"fbg_{idx}", "espn_id": None},
+                "external_ids": {
+                    "sleeper_id": row.get("id") or (team if pos_id == 5 else f"fbg_{idx + 1}"),
+                    "espn_id": None,
+                },
                 "raw_stats": round_stats(st),
                 "contingent_stats": None,
                 "ceiling_stats": scale_stats(st, min(upside_boost, 1.32)),
                 "starter_id": -1,
                 "injury_prob": round(inj_prob, 3),
-                "breakout_prob": 0.25 if adp > 70 else 0.18,
+                "breakout_prob": round(min(0.15 + 0.04 * upside_val, 0.38), 3),
                 "consensus_adp": round(max(adp, 1.0), 1),
+                "_fbg_rank": fallback_adp,
+                "_ppr_ppg": float(row.get("Points") or row.get("points") or 0.0) / gp,
             })
-            if len(raw_records) >= 512:
-                break
-    return raw_records
+
+    # Keep top max_players (preserving all top K/DST + every Pro-Am / ESPN draftable player)
+    raw_records.sort(key=lambda r: (r["_fbg_rank"], r["consensus_adp"]))
+    # Always retain top 24 PK and top 24 TD even if their FBG overall rank is past cutoff
+    selected = list(raw_records[:max_players])
+    selected_names = {r["name"] for r in selected}
+    for pos_extra in (4, 5):
+        extras = [r for r in raw_records[max_players:] if r["pos_id"] == pos_extra and r["name"] not in selected_names]
+        for r in extras[:8]:
+            if len(selected) < 512:
+                selected.append(r)
+                selected_names.add(r["name"])
+
+    # Assign contiguous IDs 0..N-1
+    for idx, rec in enumerate(selected):
+        rec["id"] = idx
+
+    # Automatically link coupled team RB handcuffs (RB2/RB3 behind each NFL team's RB1)
+    team_rb1: dict[str, dict[str, Any]] = {}
+    for rec in selected:
+        if rec["pos_id"] != 1 or rec["team"] == "FA":
+            continue
+        t = rec["team"]
+        if t not in team_rb1:
+            team_rb1[t] = rec
+        else:
+            starter = team_rb1[t]
+            if starter["_ppr_ppg"] >= 11.0 and rec["_ppr_ppg"] < starter["_ppr_ppg"]:
+                # Backup RB gets 78% of starter's production profile when starter is OUT
+                boost_factor = max(1.35, min(2.4, (starter["_ppr_ppg"] * 0.78) / max(rec["_ppr_ppg"], 2.5)))
+                rec["starter_id"] = starter["id"]
+                rec["contingent_stats"] = scale_stats(rec["raw_stats"], boost_factor)
+                rec["ceiling_stats"] = scale_stats(rec["contingent_stats"], 1.08)
+
+    for rec in selected:
+        rec.pop("_fbg_rank", None)
+        rec.pop("_ppr_ppg", None)
+
+    return selected
 
 
 def sync_league_keeper_ids(players: list[dict[str, Any]], league_path: Path) -> None:
@@ -712,8 +813,8 @@ def main() -> None:
     parser.add_argument(
         "--fbg-csv",
         type=Path,
-        default=None,
-        help="Optional Footballguys preseason raw-stat or rankings CSV file to ingest.",
+        default=Path("data/fbg-2026-preseason.csv"),
+        help="Footballguys preseason raw-stat or rankings CSV file to ingest.",
     )
     parser.add_argument(
         "--out",
@@ -735,8 +836,14 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    players = ingest_fbg_csv(args.fbg_csv) if args.fbg_csv else build_baseline_players()
+    if args.fbg_csv and args.fbg_csv.exists():
+        players = ingest_fbg_csv(args.fbg_csv)
+        source_tag = "footballguys-2026-preseason-consensus"
+    else:
+        players = build_baseline_players()
+        source_tag = "draft-copilot-baseline-v1"
     payload = build_catalog_payload(players)
+    payload["source"] = source_tag
     encoded = json.dumps(payload, indent=2) + "\n"
 
     for target in (args.out, args.mirror):
