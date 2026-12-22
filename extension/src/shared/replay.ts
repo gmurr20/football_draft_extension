@@ -1350,3 +1350,280 @@ export function jumpReplayToUserTurn(
       finalEntry !== undefined && finalEntry.teamSlot === curState.userSlot,
   };
 }
+
+// ---------------------------------------------------------------------------
+// 4. Backtest Grader (Replay/Copilot Roster vs Actual Historical Roster)
+// ---------------------------------------------------------------------------
+
+export interface ReplayBacktestGrade {
+  grade: string;
+  actualWeeklyPts: number;
+  replayWeeklyPts: number;
+  deltaWeeklyPts: number;
+  deltaSeasonPts: number;
+  actualRosterCount: number;
+  replayRosterCount: number;
+  picksMatchedCount: number;
+  picksComparedCount: number;
+  posDeltas: {
+    qb: number;
+    rb: number;
+    wr: number;
+    te: number;
+    flex: number;
+    k: number;
+    dst: number;
+  };
+  isComplete: boolean;
+}
+
+function scorePlayerWeeklyPpg(p: PlayerRecord, league: LeagueFormat): number {
+  const s = league.scoring;
+  const b = p.raw_stats;
+  const recBonus =
+    p.pos_id === 1 ? s.rec_rb_bonus : p.pos_id === 2 ? s.rec_wr_bonus : p.pos_id === 3 ? s.rec_te_bonus : 0;
+  const skill =
+    b.pass_yds * s.pass_yd_pts +
+    b.pass_td * s.pass_td_pts +
+    b.interceptions * s.int_pts +
+    b.rush_yds * s.rush_yd_pts +
+    b.rush_td * s.rush_td_pts +
+    b.rec * (s.rec_pts + recBonus) +
+    b.rec_yds * s.rec_yd_pts +
+    b.rec_td * s.rec_td_pts +
+    b.fumbles_lost * s.fumble_lost_pts +
+    b.two_pt_conv * s.two_pt_conv_pts;
+  const special =
+    p.pos_id === 4
+      ? b.fg_0_39 * s.fg_0_39_pts +
+        b.fg_40_49 * s.fg_40_49_pts +
+        b.fg_50_plus * s.fg_50_plus_pts +
+        b.xp_made * s.xp_made_pts
+      : p.pos_id === 5
+        ? b.dst_base_ppg * s.dst_multiplier
+        : 0;
+  return Math.max(0, skill + special);
+}
+
+function estimateWaiverFloors(catalog: Catalog, league: LeagueFormat): [number, number, number, number, number, number] {
+  const floors: [number, number, number, number, number, number] = [14.5, 7.2, 9.0, 6.8, 7.2, 6.5];
+  const byPos: number[][] = [[], [], [], [], [], []];
+  for (const p of catalog.players) {
+    if (p.pos_id >= 0 && p.pos_id < 6) {
+      byPos[p.pos_id].push(scorePlayerWeeklyPpg(p, league));
+    }
+  }
+  const slots = league.roster_slots;
+  const n = Math.max(4, league.num_teams);
+  const cutoffs = [
+    Math.round((slots.qb + slots.superflex * 0.8) * n * 1.25),
+    Math.round((slots.rb + slots.flex * 0.45) * n * 1.4),
+    Math.round((slots.wr + slots.flex * 0.45) * n * 1.4),
+    Math.round((slots.te + slots.flex * 0.1) * n * 1.25),
+    Math.round(slots.k * n * 1.15),
+    Math.round(slots.dst * n * 1.15),
+  ];
+  for (let pos = 0; pos < 6; pos++) {
+    byPos[pos].sort((a, b) => b - a);
+    const idx = Math.min(Math.max(0, cutoffs[pos]), Math.max(0, byPos[pos].length - 1));
+    if (byPos[pos].length > 0 && Number.isFinite(byPos[pos][idx]) && byPos[pos][idx] > 0.5) {
+      floors[pos] = byPos[pos][idx];
+    }
+  }
+  return floors;
+}
+
+function evaluateRosterWeeklyWeighted(
+  rosterIds: number[],
+  catalog: Catalog,
+  league: LeagueFormat,
+  waiver: [number, number, number, number, number, number]
+): { total: number; pos: { qb: number; rb: number; wr: number; te: number; flex: number; k: number; dst: number } } {
+  const byId = new Map<number, PlayerRecord>();
+  for (const p of catalog.players) byId.set(p.id, p);
+  const roster = rosterIds
+    .map((id) => byId.get(id))
+    .filter((p): p is PlayerRecord => p !== undefined)
+    .map((p) => ({ p, ppg: scorePlayerWeeklyPpg(p, league) }));
+
+  const numWeeks = Math.max(1, league.num_weeks || 17);
+  const weights =
+    league.week_weights.length === numWeeks
+      ? league.week_weights
+      : Array.from({ length: numWeeks }, () => 1.0);
+  const slots = league.roster_slots;
+
+  let wSum = 0;
+  let total = 0;
+  const acc = { qb: 0, rb: 0, wr: 0, te: 0, flex: 0, k: 0, dst: 0 };
+
+  for (let w = 1; w <= numWeeks; w++) {
+    const ww = weights[w - 1] ?? 1.0;
+    wSum += ww;
+    const avail: Array<Array<{ id: number; ppg: number }>> = [[], [], [], [], [], []];
+    for (const item of roster) {
+      if (item.p.bye_week === w) continue;
+      if (item.p.pos_id >= 0 && item.p.pos_id < 6) {
+        avail[item.p.pos_id].push({ id: item.p.id, ppg: item.ppg });
+      }
+    }
+    for (const list of avail) list.sort((a, b) => b.ppg - a.ppg);
+    const used = new Set<number>();
+
+    const fillStrict = (posId: number, count: number): number => {
+      let pts = 0;
+      const list = avail[posId];
+      for (let i = 0; i < count; i++) {
+        const cand = list[i];
+        if (cand && cand.ppg > waiver[posId]) {
+          used.add(cand.id);
+          pts += cand.ppg;
+        } else {
+          pts += waiver[posId];
+        }
+      }
+      return pts;
+    };
+
+    const qb = fillStrict(0, slots.qb);
+    const rb = fillStrict(1, slots.rb);
+    const wr = fillStrict(2, slots.wr);
+    const te = fillStrict(3, slots.te);
+    const k = fillStrict(4, slots.k);
+    const dst = fillStrict(5, slots.dst);
+
+    let flex = 0;
+    const flexFloor = Math.max(waiver[1], waiver[2], waiver[3]);
+    if (slots.flex > 0) {
+      const pool = [1, 2, 3].flatMap((p) => avail[p]).filter((x) => !used.has(x.id)).sort((a, b) => b.ppg - a.ppg);
+      for (let i = 0; i < slots.flex; i++) {
+        if (pool[i] && pool[i].ppg > flexFloor) {
+          used.add(pool[i].id);
+          flex += pool[i].ppg;
+        } else {
+          flex += flexFloor;
+        }
+      }
+    }
+    if (slots.superflex > 0) {
+      const sfFloor = Math.max(waiver[0], flexFloor);
+      const pool = [0, 1, 2, 3].flatMap((p) => avail[p]).filter((x) => !used.has(x.id)).sort((a, b) => b.ppg - a.ppg);
+      for (let i = 0; i < slots.superflex; i++) {
+        if (pool[i] && pool[i].ppg > sfFloor) {
+          used.add(pool[i].id);
+          flex += pool[i].ppg;
+        } else {
+          flex += sfFloor;
+        }
+      }
+    }
+
+    acc.qb += qb * ww;
+    acc.rb += rb * ww;
+    acc.wr += wr * ww;
+    acc.te += te * ww;
+    acc.flex += flex * ww;
+    acc.k += k * ww;
+    acc.dst += dst * ww;
+    total += (qb + rb + wr + te + flex + k + dst) * ww;
+  }
+
+  const denom = wSum > 1e-6 ? wSum : 1;
+  return {
+    total: total / denom,
+    pos: {
+      qb: acc.qb / denom,
+      rb: acc.rb / denom,
+      wr: acc.wr / denom,
+      te: acc.te / denom,
+      flex: acc.flex / denom,
+      k: acc.k / denom,
+      dst: acc.dst / denom,
+    },
+  };
+}
+
+function deltaToGrade(deltaWeeklyPts: number): string {
+  if (deltaWeeklyPts >= 5.0) return 'A+';
+  if (deltaWeeklyPts >= 3.0) return 'A';
+  if (deltaWeeklyPts >= 1.5) return 'A-';
+  if (deltaWeeklyPts >= 0.4) return 'B+';
+  if (deltaWeeklyPts >= -0.4) return 'B';
+  if (deltaWeeklyPts >= -1.5) return 'B-';
+  if (deltaWeeklyPts >= -3.0) return 'C+';
+  return 'C';
+}
+
+export function gradeReplayBacktest(
+  session: ReplaySession,
+  draftState: DraftState,
+  league: LeagueFormat,
+  catalog: Catalog
+): ReplayBacktestGrade {
+  const mySlot = draftState.userSlot;
+  const userActualEntries = session.entries.filter((e) => e.teamSlot === mySlot);
+
+  // Compare up to the current progress of the replay (or full draft when complete)
+  const completedUserEntries = session.entries
+    .slice(0, session.cursorIndex)
+    .filter((e) => e.teamSlot === mySlot);
+
+  const actualIds = new Set<number>();
+  const replayIds = new Set<number>();
+
+  // Pre-locked keepers for userSlot count on both sides
+  for (const k of league.keepers) {
+    if (k.team_slot === mySlot && k.player_id !== null && k.player_id !== undefined) {
+      actualIds.add(k.player_id);
+      replayIds.add(k.player_id);
+    }
+  }
+  for (const e of completedUserEntries) {
+    if (e.playerId !== null) actualIds.add(e.playerId);
+  }
+  for (const p of draftState.picks) {
+    if (p.teamSlot === mySlot && p.playerId !== null) replayIds.add(p.playerId);
+  }
+
+  let matched = 0;
+  let compared = 0;
+  const replayByPick = new Map<number, number | null>();
+  for (const p of draftState.picks) {
+    if (p.teamSlot === mySlot) replayByPick.set(p.pickNo, p.playerId);
+  }
+  for (const e of completedUserEntries) {
+    if (e.isKeeper) continue;
+    compared += 1;
+    if (e.playerId !== null && replayByPick.get(e.pickNo) === e.playerId) {
+      matched += 1;
+    }
+  }
+
+  const waiver = estimateWaiverFloors(catalog, league);
+  const actualEval = evaluateRosterWeeklyWeighted(Array.from(actualIds), catalog, league, waiver);
+  const replayEval = evaluateRosterWeeklyWeighted(Array.from(replayIds), catalog, league, waiver);
+  const deltaWeekly = replayEval.total - actualEval.total;
+  const numWeeks = Math.max(1, league.num_weeks || 17);
+
+  return {
+    grade: deltaToGrade(deltaWeekly),
+    actualWeeklyPts: Math.round(actualEval.total * 100) / 100,
+    replayWeeklyPts: Math.round(replayEval.total * 100) / 100,
+    deltaWeeklyPts: Math.round(deltaWeekly * 100) / 100,
+    deltaSeasonPts: Math.round(deltaWeekly * numWeeks * 10) / 10,
+    actualRosterCount: actualIds.size,
+    replayRosterCount: replayIds.size,
+    picksMatchedCount: matched,
+    picksComparedCount: compared,
+    posDeltas: {
+      qb: Math.round((replayEval.pos.qb - actualEval.pos.qb) * 100) / 100,
+      rb: Math.round((replayEval.pos.rb - actualEval.pos.rb) * 100) / 100,
+      wr: Math.round((replayEval.pos.wr - actualEval.pos.wr) * 100) / 100,
+      te: Math.round((replayEval.pos.te - actualEval.pos.te) * 100) / 100,
+      flex: Math.round((replayEval.pos.flex - actualEval.pos.flex) * 100) / 100,
+      k: Math.round((replayEval.pos.k - actualEval.pos.k) * 100) / 100,
+      dst: Math.round((replayEval.pos.dst - actualEval.pos.dst) * 100) / 100,
+    },
+    isComplete: completedUserEntries.length >= userActualEntries.length && userActualEntries.length > 0,
+  };
+}

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type {
+  ReplayBacktestGrade,
   ReplayMode,
   ReplayPickEntry,
   ReplaySession,
@@ -10,12 +11,16 @@ const props = withDefaults(
   defineProps<{
     session?: ReplaySession | null;
     actualUserPick?: ReplayPickEntry | null;
+    backtestGrade?: ReplayBacktestGrade | null;
+    isAutoBacktesting?: boolean;
     onTheClock?: boolean;
     hostRankingsCount?: number;
   }>(),
   {
     session: null,
     actualUserPick: null,
+    backtestGrade: null,
+    isAutoBacktesting: false,
     onTheClock: false,
     hostRankingsCount: 0,
   }
@@ -29,6 +34,7 @@ const emit = defineEmits<{
   (e: 'step-one'): void;
   (e: 'jump-to-user'): void;
   (e: 'take-actual-pick'): void;
+  (e: 'auto-backtest'): void;
   (e: 'clear-replay'): void;
 }>();
 
@@ -242,7 +248,7 @@ async function onRanksFileChange(event: Event): Promise<void> {
         <button
           type="button"
           class="ctrl-btn"
-          :disabled="isComplete"
+          :disabled="isComplete || props.isAutoBacktesting"
           title="Apply next historical pick"
           @click="emit('step-one')"
         >
@@ -251,12 +257,58 @@ async function onRanksFileChange(event: Event): Promise<void> {
         <button
           type="button"
           class="ctrl-btn primary-ctrl"
-          :disabled="isComplete"
+          :disabled="isComplete || props.isAutoBacktesting"
           title="Advance opponent picks until your turn"
           @click="emit('jump-to-user')"
         >
-          Jump to My Turn
+          Jump to Turn
         </button>
+        <button
+          type="button"
+          class="ctrl-btn auto-ctrl"
+          :disabled="isComplete || props.isAutoBacktesting"
+          title="Auto-simulate full counterfactual backtest taking Copilot #1 at every turn"
+          @click="emit('auto-backtest')"
+        >
+          {{ props.isAutoBacktesting ? 'Simming…' : 'Auto-Grade #1' }}
+        </button>
+      </div>
+
+      <!-- Backtest Grade Summary -->
+      <div
+        v-if="props.backtestGrade && props.backtestGrade.picksComparedCount > 0"
+        class="grade-card tabular"
+      >
+        <div class="grade-top">
+          <div class="grade-left">
+            <span
+              class="grade-pill"
+              :class="{
+                'is-pos': props.backtestGrade.deltaWeeklyPts >= 0.4,
+                'is-neg': props.backtestGrade.deltaWeeklyPts <= -0.4,
+              }"
+            >
+              {{ props.backtestGrade.grade }}
+            </span>
+            <span class="grade-title">
+              {{ props.backtestGrade.isComplete ? 'Final Backtest' : 'Live Backtest' }}
+            </span>
+          </div>
+          <span
+            class="grade-delta"
+            :class="{
+              'is-pos': props.backtestGrade.deltaWeeklyPts > 0,
+              'is-neg': props.backtestGrade.deltaWeeklyPts < 0,
+            }"
+          >
+            {{ props.backtestGrade.deltaWeeklyPts >= 0 ? '+' : '' }}{{ props.backtestGrade.deltaWeeklyPts.toFixed(2) }}/wk
+            ({{ props.backtestGrade.deltaSeasonPts >= 0 ? '+' : '' }}{{ props.backtestGrade.deltaSeasonPts.toFixed(1) }} szn)
+          </span>
+        </div>
+        <div class="grade-meta">
+          <span>Replay {{ props.backtestGrade.replayWeeklyPts.toFixed(1) }} vs Actual {{ props.backtestGrade.actualWeeklyPts.toFixed(1) }}</span>
+          <span>Match {{ props.backtestGrade.picksMatchedCount }}/{{ props.backtestGrade.picksComparedCount }}</span>
+        </div>
       </div>
 
       <!-- On-the-clock Actual Draft Pick Callout -->
@@ -616,8 +668,88 @@ async function onRanksFileChange(event: Event): Promise<void> {
 /* Step / Jump Action Buttons */
 .controls-row {
   display: grid;
-  grid-template-columns: 1fr 1.4fr;
+  grid-template-columns: auto 1fr 1fr;
   gap: 5px;
+}
+
+.auto-ctrl {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
+}
+
+.auto-ctrl:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.24);
+}
+
+.grade-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #12161f;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.grade-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.grade-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.grade-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.18);
+  color: #e2e8f0;
+}
+
+.grade-pill.is-pos {
+  background: rgba(52, 211, 153, 0.2);
+  color: #34d399;
+}
+
+.grade-pill.is-neg {
+  background: rgba(251, 113, 133, 0.2);
+  color: #fb7185;
+}
+
+.grade-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.grade-delta {
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.grade-delta.is-pos {
+  color: #34d399;
+}
+
+.grade-delta.is-neg {
+  color: #fb7185;
+}
+
+.grade-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #94a3b8;
 }
 
 .ctrl-btn {

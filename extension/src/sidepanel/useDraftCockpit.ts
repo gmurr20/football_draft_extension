@@ -28,10 +28,12 @@ import {
 import {
   createReplaySession,
   getActualUserPickAtCurrentTurn,
+  gradeReplayBacktest,
   jumpReplayToUserTurn,
   parseDraftRecap,
   parseEspnHostRankings,
   stepReplayOnePick,
+  type ReplayBacktestGrade,
   type ReplayMode,
   type ReplayPickEntry,
   type ReplaySession,
@@ -217,6 +219,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
 
   // Historical Draft Replay Playground state
   const replaySession = ref<ReplaySession | null>(null);
+  const isAutoBacktesting = ref<boolean>(false);
 
   // Internal lifecycle state
   let pool: SimWorkerPool | null = options.pool ?? null;
@@ -334,6 +337,13 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
       return null;
     }
     return getActualUserPickAtCurrentTurn(replaySession.value, draftState.value);
+  });
+
+  const backtestGrade = computed<ReplayBacktestGrade | null>(() => {
+    if (!replaySession.value || !replaySession.value.active || !catalog.value) {
+      return null;
+    }
+    return gradeReplayBacktest(replaySession.value, draftState.value, league.value, catalog.value);
   });
 
   function buildCustomCatalogMap(): StoredCatalogMap {
@@ -1071,7 +1081,96 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
   }
 
   function clearReplay(): void {
+    isAutoBacktesting.value = false;
     replaySession.value = null;
+  }
+
+  async function autoSimFullBacktest(): Promise<void> {
+    if (!replaySession.value || !replaySession.value.active || !catalog.value || isAutoBacktesting.value) {
+      return;
+    }
+    isAutoBacktesting.value = true;
+    errorBanner.value = null;
+
+    try {
+      // Switch to counterfactual mode so sniped opponent picks auto-substitute cleanly
+      replaySession.value = {
+        ...replaySession.value,
+        mode: 'counterfactual',
+      };
+
+      const maxSteps = replaySession.value.entries.length + 5;
+      for (let iter = 0; iter < maxSteps; iter++) {
+        if (isDisposed || !replaySession.value || !replaySession.value.active || !catalog.value) {
+          break;
+        }
+        if (replaySession.value.cursorIndex >= replaySession.value.entries.length) {
+          break;
+        }
+
+        const jumped = jumpReplayToUserTurn(
+          replaySession.value,
+          draftState.value,
+          league.value,
+          catalog.value
+        );
+        replaySession.value = jumped.session;
+        draftState.value = jumped.draftState;
+
+        if (!jumped.reachedUserTurn) {
+          break;
+        }
+
+        const entry = replaySession.value.entries[replaySession.value.cursorIndex];
+        if (!entry) break;
+
+        if (entry.isKeeper) {
+          // Keepers are locked in their declared round
+          const step = stepReplayOnePick(
+            replaySession.value,
+            draftState.value,
+            league.value,
+            catalog.value
+          );
+          replaySession.value = step.session;
+          draftState.value = step.draftState;
+          continue;
+        }
+
+        // Evaluate Copilot #1 using live WASM worker pool
+        await runEvaluation();
+        const topRec = evaluation.value?.recommendations?.[0];
+        if (topRec && topRec.playerId < catalog.value.players.length) {
+          draftState.value = applyPickIdempotent(draftState.value, {
+            pickNo: entry.pickNo,
+            round: entry.round,
+            teamSlot: draftState.value.userSlot,
+            playerId: topRec.playerId,
+            isKeeper: false,
+          });
+          replaySession.value = {
+            ...replaySession.value,
+            cursorIndex: replaySession.value.cursorIndex + 1,
+          };
+        } else {
+          const step = stepReplayOnePick(
+            replaySession.value,
+            draftState.value,
+            league.value,
+            catalog.value
+          );
+          replaySession.value = step.session;
+          draftState.value = step.draftState;
+        }
+      }
+
+      await saveDraftState(draftState.value);
+      await runEvaluation();
+    } catch (err) {
+      errorBanner.value = err instanceof Error ? err.message : String(err);
+    } finally {
+      isAutoBacktesting.value = false;
+    }
   }
 
   async function loadBundledProAmDraft(): Promise<void> {
@@ -1236,6 +1335,8 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     unmatchedNotices,
     replaySession,
     actualUserPick,
+    backtestGrade,
+    isAutoBacktesting,
 
     // Computed
     draftedPlayerIds,
@@ -1266,6 +1367,7 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     stepReplayOne,
     jumpReplayToUser,
     takeActualReplayPick,
+    autoSimFullBacktest,
     clearReplay,
     dispose,
   };

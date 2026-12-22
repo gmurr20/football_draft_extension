@@ -33,6 +33,8 @@ const {
   unmatchedNotices,
   replaySession,
   actualUserPick,
+  backtestGrade,
+  isAutoBacktesting,
   availablePlayers,
   myRoster,
   recentPicks,
@@ -58,6 +60,7 @@ const {
   stepReplayOne,
   jumpReplayToUser,
   takeActualReplayPick,
+  autoSimFullBacktest,
   clearReplay,
   dispose,
 } = useDraftCockpit();
@@ -155,6 +158,8 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
     <ReplayBar
       :session="replaySession"
       :actual-user-pick="actualUserPick"
+      :backtest-grade="backtestGrade"
+      :is-auto-backtesting="isAutoBacktesting"
       :on-the-clock="evaluation?.onTheClock ?? false"
       :host-rankings-count="draftState.hostBoardOrder.length"
       @load-recap="loadReplayRecap"
@@ -164,6 +169,7 @@ function handleConnectSleeper(draftIdOrUrl: string): void {
       @step-one="stepReplayOne"
       @jump-to-user="jumpReplayToUser"
       @take-actual-pick="takeActualReplayPick"
+      @auto-backtest="autoSimFullBacktest"
       @clear-replay="clearReplay"
     />
 
