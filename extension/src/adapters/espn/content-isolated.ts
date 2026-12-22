@@ -376,19 +376,24 @@ export function startEspnIsolatedObserver(): () => void {
         };
       };
       const picks = json.draftDetail?.picks;
-      if (!Array.isArray(picks) || picks.length === 0 || picks.length === lastApiPickCount) {
+      if (!Array.isArray(picks) || picks.length === 0) {
         return;
       }
 
-      const validPicks = picks.filter((p) => typeof p.playerId === 'number' && p.playerId !== 0);
-      if (validPicks.length === 0) return;
+      // ESPN pre-populates unpicked slots with playerId === -1 (or 0); real D/ST IDs are <= -16000
+      const validPicks = picks.filter(
+        (p) => typeof p.playerId === 'number' && p.playerId !== 0 && p.playerId !== -1
+      );
+      if (validPicks.length === 0 || validPicks.length === lastApiPickCount) {
+        return;
+      }
 
       await resolveEspnPlayerNames(
         context.seasonId,
         validPicks.map((p) => p.playerId as number)
       );
 
-      lastApiPickCount = picks.length;
+      lastApiPickCount = validPicks.length;
       const apiRawPicks: RawEspnDomPick[] = validPicks.map((p) => {
         const pid = p.playerId as number;
         const info = espnPlayerCache.get(pid);
