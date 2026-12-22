@@ -73,10 +73,11 @@ export function installPassiveEspnWsObserver(win: EspnMainWindow = window as Esp
         if (typeof event.data !== 'string') return;
         const frame = event.data.trim();
         if (!frame) return;
-        const cmdMatch = frame.match(/^([A-Z_]{2,24})\b/);
-        if (cmdMatch && !seenCmds.has(cmdMatch[1]) && seenCmds.size < 15) {
-          seenCmds.add(cmdMatch[1]);
-          console.info('[Draft Copilot ESPN] WS cmd seen:', cmdMatch[1], `len=${frame.length}`);
+        const cmdMatch = frame.match(/^([A-Za-z0-9_{[\]]{1,24})\b/);
+        const cmdKey = cmdMatch ? cmdMatch[1] : frame.slice(0, 12);
+        if (!seenCmds.has(cmdKey) && seenCmds.size < 20) {
+          seenCmds.add(cmdKey);
+          console.info('[Draft Copilot ESPN] WS cmd seen:', cmdKey, `len=${frame.length}`);
         }
         if (!ALLOWLIST_FRAME_RE.test(frame)) return;
 

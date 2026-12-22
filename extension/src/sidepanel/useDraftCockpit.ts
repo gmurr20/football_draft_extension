@@ -509,9 +509,20 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
 
     for (const ev of events) {
       if (ev.catalogPlayerId === null) continue;
+      // If this player is already drafted, skip idempotently
+      if (nextState.picks.some((p) => p.playerId === ev.catalogPlayerId)) continue;
+      // If pickNo is already occupied by a different player (e.g. after mid-draft refresh),
+      // append at the next sequential pickNo instead of dropping the live pick.
+      let targetPickNo = ev.pickNo;
+      let targetRound = ev.round;
+      if (nextState.picks.some((p) => p.pickNo === targetPickNo)) {
+        const maxPick = nextState.picks.reduce((m, p) => Math.max(m, p.pickNo), 0);
+        targetPickNo = maxPick + 1;
+        targetRound = Math.floor((targetPickNo - 1) / Math.max(1, league.value.num_teams)) + 1;
+      }
       const updated = applyPickIdempotent(nextState, {
-        pickNo: ev.pickNo,
-        round: ev.round,
+        pickNo: targetPickNo,
+        round: targetRound,
         teamSlot: ev.teamSlot,
         playerId: ev.catalogPlayerId,
         isKeeper: ev.isKeeper,
