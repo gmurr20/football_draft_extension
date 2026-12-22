@@ -9,9 +9,10 @@ use draft_sim_core::bitset::DraftMask;
 use draft_sim_core::catalog::CompiledCatalog;
 use draft_sim_core::lineup::{calibrate_waiver_ppg, solve_week_lineup, PlayerLineupArrays};
 use draft_sim_core::prng::Rng;
+use draft_sim_core::rollout::evaluate_draft_state;
 use draft_sim_core::types::{
-    Catalog, LeagueFormat, RosterSlots, ScoringSettings, NUM_POSITIONS, POS_DST, POS_K, POS_QB,
-    POS_RB, POS_TE, POS_WR,
+    Catalog, DraftState, HandcuffMode, LeagueFormat, RosterSlots, ScoringSettings, SimConfig,
+    NUM_POSITIONS, POS_DST, POS_K, POS_QB, POS_RB, POS_TE, POS_WR,
 };
 use serde::Serialize;
 
@@ -42,6 +43,21 @@ enum Commands {
         cases: usize,
         #[arg(long, default_value_t = 20260815)]
         seed: u64,
+    },
+    /// Run a deterministic CRN full-board evaluation and emit SimEvaluationOutput JSON to stdout.
+    CrnEval {
+        #[arg(long, default_value = "data/sample-catalog.json")]
+        catalog: PathBuf,
+        #[arg(long, default_value = "data/leagues/espn-12tm-ppr-1k.json")]
+        league: PathBuf,
+        #[arg(long, default_value_t = 42)]
+        seed: u64,
+        #[arg(long, default_value_t = 120)]
+        rollouts: u32,
+        #[arg(long)]
+        user_slot: Option<u8>,
+        #[arg(long, default_value_t = 1)]
+        state_seq: u64,
     },
 }
 
@@ -363,6 +379,48 @@ fn run_lineup_parity(
     Ok(())
 }
 
+fn run_crn_eval(
+    catalog_path: &PathBuf,
+    league_path: &PathBuf,
+    seed: u64,
+    rollouts: u32,
+    user_slot: Option<u8>,
+    state_seq: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let cat_raw = fs::read_to_string(catalog_path)?;
+    let lg_raw = fs::read_to_string(league_path)?;
+    let catalog: Catalog = serde_json::from_str(&cat_raw)?;
+    let league: LeagueFormat = serde_json::from_str(&lg_raw)?;
+
+    let draft_state = DraftState {
+        draft_id: format!("cli-crn-eval-{}", league.league_id),
+        user_slot: user_slot.unwrap_or(league.default_user_slot),
+        picks: Vec::new(),
+        host_board_order: Vec::new(),
+    };
+    let sim_config = SimConfig {
+        num_rollouts: rollouts,
+        season_draws_per_rollout: 2,
+        root_candidate_limit: 12,
+        lambda_bpa: 0.15,
+        handcuff_mode: HandcuffMode::Neutral,
+        seat_espn_weights: vec![0.5; league.num_teams as usize],
+        waiver_ppg_override: None,
+    };
+
+    let output = evaluate_draft_state(
+        &catalog,
+        &league,
+        &draft_state,
+        &sim_config,
+        seed,
+        state_seq,
+    );
+    serde_json::to_writer(std::io::stdout(), &output)?;
+    println!();
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     match cli.command {
@@ -388,6 +446,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             seed,
         } => {
             run_lineup_parity(&catalog, &league, cases, seed)?;
+        }
+        Commands::CrnEval {
+            catalog,
+            league,
+            seed,
+            rollouts,
+            user_slot,
+            state_seq,
+        } => {
+            run_crn_eval(&catalog, &league, seed, rollouts, user_slot, state_seq)?;
         }
     }
     Ok(())
