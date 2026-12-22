@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref } from 'vue';
 import HeaderBar from './components/HeaderBar.vue';
 import RecommendationList from './components/RecommendationList.vue';
 import NextTurnWatchlist from './components/NextTurnWatchlist.vue';
+import ReplayBar from './components/ReplayBar.vue';
 import ManualControls from './components/ManualControls.vue';
 import RosterDrawer from './components/RosterDrawer.vue';
 import RecentPicks from './components/RecentPicks.vue';
@@ -25,6 +26,13 @@ const {
   draftState,
   simConfig,
   evaluation,
+  sleeperStatus,
+  sleeperDraftId,
+  sleeperPicksObserved,
+  espnConnected,
+  unmatchedNotices,
+  replaySession,
+  actualUserPick,
   availablePlayers,
   myRoster,
   recentPicks,
@@ -40,6 +48,16 @@ const {
   markDrafted,
   undoLast,
   resetAll,
+  connectSleeper,
+  disconnectSleeper,
+  dismissUnmatched,
+  loadReplayRecap,
+  loadEspnHostRankings,
+  setReplayMode,
+  stepReplayOne,
+  jumpReplayToUser,
+  takeActualReplayPick,
+  clearReplay,
   dispose,
 } = useDraftCockpit();
 
@@ -55,6 +73,12 @@ onUnmounted(() => {
 
 function handleImportCatalog(filename: string, rawText: string): void {
   void importCatalogFile(filename, rawText).catch((err) => {
+    errorBanner.value = err instanceof Error ? err.message : String(err);
+  });
+}
+
+function handleConnectSleeper(draftIdOrUrl: string): void {
+  void connectSleeper(draftIdOrUrl).catch((err) => {
     errorBanner.value = err instanceof Error ? err.message : String(err);
   });
 }
@@ -93,6 +117,29 @@ function handleImportCatalog(filename: string, rawText: string): void {
       </button>
     </div>
 
+    <div
+      v-for="notice in unmatchedNotices"
+      :key="notice.pickNo"
+      class="unmatched-toast"
+      role="status"
+    >
+      <span class="unmatched-text">
+        <strong>Unmatched #{{ notice.pickNo }}:</strong>
+        {{ notice.rawPlayerName }}
+        <template v-if="notice.rawPos || notice.rawTeam">
+          ({{ [notice.rawPos, notice.rawTeam].filter(Boolean).join(' · ') }})
+        </template>
+      </span>
+      <button
+        type="button"
+        class="toast-dismiss"
+        :aria-label="`Dismiss unmatched pick ${notice.pickNo}`"
+        @click="dismissUnmatched(notice.pickNo)"
+      >
+        ✕
+      </button>
+    </div>
+
     <RecommendationList
       :recommendations="evaluation?.recommendations ?? []"
       :is-evaluating="isEvaluating"
@@ -102,6 +149,20 @@ function handleImportCatalog(filename: string, rawText: string): void {
     <NextTurnWatchlist
       :watchlist="evaluation?.nextTurnWatchlist ?? []"
       @mark-drafted="markDrafted"
+    />
+
+    <ReplayBar
+      :session="replaySession"
+      :actual-user-pick="actualUserPick"
+      :on-the-clock="evaluation?.onTheClock ?? false"
+      :host-rankings-count="draftState.hostBoardOrder.length"
+      @load-recap="loadReplayRecap"
+      @load-host-rankings="loadEspnHostRankings"
+      @set-mode="setReplayMode"
+      @step-one="stepReplayOne"
+      @jump-to-user="jumpReplayToUser"
+      @take-actual-pick="takeActualReplayPick"
+      @clear-replay="clearReplay"
     />
 
     <ManualControls
@@ -131,6 +192,10 @@ function handleImportCatalog(filename: string, rawText: string): void {
       :catalog-players="catalog?.players ?? []"
       :catalog-options="catalogOptions"
       :active-catalog-id="activeCatalogId"
+      :sleeper-status="sleeperStatus"
+      :sleeper-draft-id="sleeperDraftId"
+      :sleeper-picks-observed="sleeperPicksObserved"
+      :espn-connected="espnConnected"
       @close="setupOpen = false"
       @apply-preset="applyPreset"
       @update-league="updateLeague"
@@ -138,6 +203,8 @@ function handleImportCatalog(filename: string, rawText: string): void {
       @update-sim-config="updateSimConfig"
       @select-catalog="selectCatalog"
       @import-catalog="handleImportCatalog"
+      @connect-sleeper="handleConnectSleeper"
+      @disconnect-sleeper="disconnectSleeper"
     />
   </main>
 </template>
@@ -157,12 +224,28 @@ function handleImportCatalog(filename: string, rawText: string): void {
   line-height: 1.35;
 }
 
-.error-text {
+.error-text,
+.unmatched-text {
   min-width: 0;
   word-break: break-word;
 }
 
-.error-dismiss {
+.unmatched-toast {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md, 6px);
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  color: #fbbf24;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.error-dismiss,
+.toast-dismiss {
   appearance: none;
   border: none;
   background: transparent;
@@ -174,7 +257,8 @@ function handleImportCatalog(filename: string, rawText: string): void {
   flex-shrink: 0;
 }
 
-.error-dismiss:hover {
+.error-dismiss:hover,
+.toast-dismiss:hover {
   opacity: 0.8;
 }
 </style>

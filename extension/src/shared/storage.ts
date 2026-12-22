@@ -16,6 +16,8 @@ export const STORAGE_KEYS = {
   SIM_CONFIG: 'dc_v1_sim_config',
   CATALOGS: 'dc_v1_catalogs',
   ACTIVE_CATALOG_ID: 'dc_v1_active_catalog_id',
+  ESPN_SNAPSHOT: 'dc_v1_espn_snapshot',
+  ESPN_SETTINGS: 'dc_v1_espn_settings',
 } as const;
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];

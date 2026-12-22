@@ -15,14 +15,27 @@ import type {
 } from '../shared/generated';
 import {
   LEAGUE_PRESETS,
+  applyPickIdempotent,
   createDefaultSimConfig,
   createInitialDraftState,
   markPlayerDrafted,
   parseCatalogImport,
   resetDraft,
+  setHostBoardOrder,
   setUserSlot as reduceSetUserSlot,
   undoLastPick,
 } from '../shared/reducer';
+import {
+  createReplaySession,
+  getActualUserPickAtCurrentTurn,
+  jumpReplayToUserTurn,
+  parseDraftRecap,
+  parseEspnHostRankings,
+  stepReplayOnePick,
+  type ReplayMode,
+  type ReplayPickEntry,
+  type ReplaySession,
+} from '../shared/replay';
 import {
   STORAGE_KEYS,
   loadActiveCatalogId,
@@ -39,6 +52,20 @@ import {
   type StoredCatalogEntry,
   type StoredCatalogMap,
 } from '../shared/storage';
+import type {
+  AdapterConnectionStatus,
+  DraftPickEvent,
+  UnmatchedPickNotice,
+} from '../adapters/types';
+import { SleeperDraftPoller } from '../adapters/sleeper/poller';
+import {
+  mapHostBoardOrder,
+  normalizeEspnDomPicks,
+} from '../adapters/espn/normalize';
+import type {
+  EspnDraftSnapshotMessage,
+  EspnLeagueSettingsMessage,
+} from '../adapters/espn/content-isolated';
 import { SimWorkerPool, StaleEvaluationError } from '../workers/simPool';
 
 export type PlatformMode = 'manual' | 'espn' | 'sleeper';
@@ -158,9 +185,23 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
   const simConfig = ref<SimConfig>(createDefaultSimConfig(defaultPreset.num_teams));
   const evaluation = ref<SimEvaluationOutput | null>(null);
 
+  // Live adapter state (Phase 4 Sleeper & Phase 5 ESPN)
+  const sleeperStatus = ref<AdapterConnectionStatus>('disconnected');
+  const sleeperDraftId = ref<string | null>(null);
+  const sleeperPicksObserved = ref<number>(0);
+  const espnConnected = ref<boolean>(false);
+  const espnLastSyncMs = ref<number | null>(null);
+  const unmatchedNotices = ref<UnmatchedPickNotice[]>([]);
+
+  // Historical Draft Replay Playground state
+  const replaySession = ref<ReplaySession | null>(null);
+
   // Internal lifecycle state
   let pool: SimWorkerPool | null = options.pool ?? null;
+  let sleeperPoller: SleeperDraftPoller | null = null;
   let unsubscribeStorage: (() => void) | null = null;
+  let runtimeMessageListener: ((message: unknown) => void) | null = null;
+  const dismissedUnmatchedPickNos = new Set<number>();
   let initializedKey = '';
   let evalRequestToken = 0;
   let isDisposed = false;
@@ -265,6 +306,13 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
 
   const canUndo = computed<boolean>(() => draftState.value.picks.some((p) => !p.isKeeper));
   const totalPicks = computed<number>(() => draftState.value.picks.length);
+
+  const actualUserPick = computed<ReplayPickEntry | null>(() => {
+    if (!replaySession.value || !replaySession.value.active) {
+      return null;
+    }
+    return getActualUserPickAtCurrentTurn(replaySession.value, draftState.value);
+  });
 
   function buildCustomCatalogMap(): StoredCatalogMap {
     const map: StoredCatalogMap = {};
@@ -372,8 +420,156 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
       }
     }
 
+    const espnSettingsChange = changes[STORAGE_KEYS.ESPN_SETTINGS];
+    if (espnSettingsChange?.newValue && typeof espnSettingsChange.newValue === 'object') {
+      void applyEspnLeagueSettings(espnSettingsChange.newValue as LeagueFormat);
+    }
+
+    const espnSnapshotChange = changes[STORAGE_KEYS.ESPN_SNAPSHOT];
+    if (espnSnapshotChange?.newValue && typeof espnSnapshotChange.newValue === 'object') {
+      void applyEspnSnapshot(espnSnapshotChange.newValue as EspnDraftSnapshotMessage);
+    }
+
     if (needsEval) {
       void runEvaluation();
+    }
+  }
+
+  function mergeUnmatchedNotices(incoming: UnmatchedPickNotice[]): void {
+    if (incoming.length === 0) return;
+    const byPickNo = new Map<number, UnmatchedPickNotice>();
+    for (const existing of unmatchedNotices.value) {
+      if (!dismissedUnmatchedPickNos.has(existing.pickNo)) {
+        byPickNo.set(existing.pickNo, existing);
+      }
+    }
+    for (const notice of incoming) {
+      if (!dismissedUnmatchedPickNos.has(notice.pickNo)) {
+        byPickNo.set(notice.pickNo, notice);
+      }
+    }
+    unmatchedNotices.value = Array.from(byPickNo.values()).sort((a, b) => a.pickNo - b.pickNo);
+  }
+
+  function applyAdapterPickEvents(draftId: string, events: DraftPickEvent[]): boolean {
+    let nextState = draftState.value;
+    let changed = false;
+
+    if (draftId && nextState.draftId !== draftId && nextState.picks.length === 0) {
+      nextState = {
+        ...nextState,
+        draftId,
+      };
+      changed = true;
+    }
+
+    for (const ev of events) {
+      if (ev.catalogPlayerId === null) continue;
+      const updated = applyPickIdempotent(nextState, {
+        pickNo: ev.pickNo,
+        round: ev.round,
+        teamSlot: ev.teamSlot,
+        playerId: ev.catalogPlayerId,
+        isKeeper: ev.isKeeper,
+      });
+      if (updated !== nextState) {
+        nextState = updated;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      draftState.value = nextState;
+    }
+    return changed;
+  }
+
+  async function applyEspnLeagueSettings(incoming: LeagueFormat): Promise<void> {
+    if (isDisposed || !incoming || typeof incoming !== 'object') {
+      return;
+    }
+    espnConnected.value = true;
+    espnLastSyncMs.value = Date.now();
+    platform.value = 'espn';
+
+    if (JSON.stringify(incoming) === JSON.stringify(league.value)) {
+      return;
+    }
+
+    league.value = cloneLeague(incoming);
+    simConfig.value = syncSeatWeightsLength(simConfig.value, league.value.num_teams);
+    draftState.value = reduceSetUserSlot(
+      draftState.value,
+      draftState.value.userSlot,
+      league.value.num_teams
+    );
+    initializedKey = '';
+
+    try {
+      await Promise.all([
+        saveLeagueFormat(league.value),
+        saveSimConfig(simConfig.value),
+        saveDraftState(draftState.value),
+      ]);
+    } catch (err) {
+      errorBanner.value = err instanceof Error ? err.message : String(err);
+    }
+
+    await runEvaluation();
+  }
+
+  async function applyEspnSnapshot(snapshot: EspnDraftSnapshotMessage): Promise<void> {
+    if (isDisposed || !catalog.value || !snapshot || snapshot.type !== 'ESPN_DRAFT_SNAPSHOT') {
+      return;
+    }
+
+    espnConnected.value = true;
+    espnLastSyncMs.value = snapshot.timestampMs || Date.now();
+    platform.value = 'espn';
+
+    const { events, unmatched } = normalizeEspnDomPicks(
+      snapshot.draftId,
+      snapshot.rawPicks ?? [],
+      catalog.value,
+      league.value.num_teams
+    );
+
+    let changed = applyAdapterPickEvents(snapshot.draftId, events);
+
+    const mappedOrder = mapHostBoardOrder(snapshot.rawQueue ?? [], catalog.value);
+    if (
+      mappedOrder.length > 0 &&
+      JSON.stringify(mappedOrder) !== JSON.stringify(draftState.value.hostBoardOrder)
+    ) {
+      draftState.value = setHostBoardOrder(draftState.value, mappedOrder);
+      changed = true;
+    }
+
+    if (unmatched.length > 0) {
+      const notices: UnmatchedPickNotice[] = unmatched.map((u) => ({
+        draftId: snapshot.draftId,
+        pickNo: u.pickNo,
+        round: u.round,
+        teamSlot: u.teamSlot,
+        rawPlayerName: u.rawPlayerName,
+        rawPos: u.rawPos,
+        rawTeam: u.rawTeam,
+        externalId: u.espnPlayerId,
+        source: 'espn-dom',
+        suggestedPlayerIds: [],
+        reason: 'ESPN pick did not match any catalog player',
+        timestampMs: snapshot.timestampMs || Date.now(),
+      }));
+      mergeUnmatchedNotices(notices);
+    }
+
+    if (changed) {
+      try {
+        await saveDraftState(draftState.value);
+      } catch (err) {
+        errorBanner.value = err instanceof Error ? err.message : String(err);
+      }
+      await runEvaluation();
     }
   }
 
@@ -453,6 +649,26 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
         unsubscribeStorage();
       }
       unsubscribeStorage = subscribeLocalChanges(applyExternalStorageChanges);
+
+      // 3b. Listen for direct ESPN runtime messages while Side Panel is open
+      if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+        if (runtimeMessageListener) {
+          chrome.runtime.onMessage.removeListener(runtimeMessageListener);
+        }
+        runtimeMessageListener = (message: unknown) => {
+          if (!message || typeof message !== 'object') return;
+          const msg = message as Record<string, unknown>;
+          if (msg.type === 'ESPN_DRAFT_SNAPSHOT') {
+            void applyEspnSnapshot(msg as unknown as EspnDraftSnapshotMessage);
+          } else if (msg.type === 'ESPN_LEAGUE_SETTINGS') {
+            const settingsMsg = msg as unknown as EspnLeagueSettingsMessage;
+            if (settingsMsg.league) {
+              void applyEspnLeagueSettings(settingsMsg.league);
+            }
+          }
+        };
+        chrome.runtime.onMessage.addListener(runtimeMessageListener);
+      }
 
       // 4. Trigger initial WASM/worker pool evaluation
       await runEvaluation();
@@ -588,12 +804,220 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
       return;
     }
     draftState.value = next;
+
+    // Advance active Replay session cursor seamlessly when the user drafts on their turn
+    if (byMe && replaySession.value && replaySession.value.active) {
+      const recordedPickNos = new Set<number>(next.picks.map((p) => p.pickNo));
+      let idx = Math.max(
+        0,
+        Math.min(replaySession.value.cursorIndex, replaySession.value.entries.length)
+      );
+      while (
+        idx < replaySession.value.entries.length &&
+        recordedPickNos.has(replaySession.value.entries[idx].pickNo)
+      ) {
+        idx += 1;
+      }
+      if (idx !== replaySession.value.cursorIndex) {
+        replaySession.value = {
+          ...replaySession.value,
+          cursorIndex: idx,
+        };
+      }
+    }
+
     try {
       await saveDraftState(draftState.value);
     } catch (err) {
       errorBanner.value = err instanceof Error ? err.message : String(err);
     }
     await runEvaluation();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Live Sleeper Adapter Actions (Phase 4)
+  // ---------------------------------------------------------------------------
+
+  async function connectSleeper(draftIdOrUrl: string): Promise<void> {
+    if (!catalog.value) {
+      errorBanner.value = 'Catalog not loaded yet.';
+      return;
+    }
+    if (!sleeperPoller) {
+      sleeperPoller = new SleeperDraftPoller();
+    }
+    errorBanner.value = null;
+
+    await sleeperPoller.connect(draftIdOrUrl, catalog.value, {
+      onStateChange: (state) => {
+        sleeperStatus.value = state.status;
+        sleeperDraftId.value = state.draftId;
+        sleeperPicksObserved.value = state.picksObserved;
+      },
+      onLeagueFormat: (importedLeague, draftMeta) => {
+        platform.value = 'sleeper';
+        league.value = cloneLeague(importedLeague);
+        simConfig.value = syncSeatWeightsLength(simConfig.value, league.value.num_teams);
+        draftState.value = {
+          ...reduceSetUserSlot(draftState.value, draftState.value.userSlot, league.value.num_teams),
+          draftId: `sleeper-${draftMeta.draft_id}`,
+        };
+        initializedKey = '';
+        void Promise.all([
+          saveLeagueFormat(league.value),
+          saveSimConfig(simConfig.value),
+          saveDraftState(draftState.value),
+        ]).catch((err) => {
+          errorBanner.value = err instanceof Error ? err.message : String(err);
+        });
+        void runEvaluation();
+      },
+      onPicks: (events, unmatched) => {
+        const draftId = sleeperDraftId.value ? `sleeper-${sleeperDraftId.value}` : draftState.value.draftId;
+        const changed = applyAdapterPickEvents(draftId, events);
+        if (unmatched.length > 0) {
+          mergeUnmatchedNotices(unmatched);
+        }
+        if (changed) {
+          void saveDraftState(draftState.value).catch((err) => {
+            errorBanner.value = err instanceof Error ? err.message : String(err);
+          });
+          void runEvaluation();
+        }
+      },
+      onError: (err) => {
+        errorBanner.value = err.message;
+      },
+    });
+  }
+
+  function disconnectSleeper(): void {
+    if (sleeperPoller) {
+      sleeperPoller.stop();
+    }
+    sleeperStatus.value = 'disconnected';
+    sleeperDraftId.value = null;
+    sleeperPicksObserved.value = 0;
+    if (platform.value === 'sleeper') {
+      platform.value = 'manual';
+    }
+  }
+
+  function dismissUnmatched(pickNo: number): void {
+    dismissedUnmatchedPickNos.add(pickNo);
+    unmatchedNotices.value = unmatchedNotices.value.filter((n) => n.pickNo !== pickNo);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Historical Draft Replay Playground Actions
+  // ---------------------------------------------------------------------------
+
+  async function loadReplayRecap(rawText: string, label: string): Promise<void> {
+    if (!catalog.value) {
+      errorBanner.value = 'Catalog not loaded yet.';
+      return;
+    }
+    const entries = parseDraftRecap(rawText, catalog.value, league.value.num_teams);
+    if (entries.length === 0) {
+      errorBanner.value = 'Could not parse any draft picks from the provided recap.';
+      return;
+    }
+
+    const mode: ReplayMode = replaySession.value?.mode ?? 'audit';
+    replaySession.value = createReplaySession(entries, label, mode);
+    errorBanner.value = null;
+
+    // Reset picks while preserving any imported ESPN hostBoardOrder
+    const preservedHostOrder = [...draftState.value.hostBoardOrder];
+    draftState.value = {
+      ...resetDraft(draftState.value),
+      hostBoardOrder: preservedHostOrder,
+    };
+
+    try {
+      await saveDraftState(draftState.value);
+    } catch (err) {
+      errorBanner.value = err instanceof Error ? err.message : String(err);
+    }
+    await runEvaluation();
+  }
+
+  async function loadEspnHostRankings(rawText: string): Promise<void> {
+    if (!catalog.value) {
+      errorBanner.value = 'Catalog not loaded yet.';
+      return;
+    }
+    const order = parseEspnHostRankings(rawText, catalog.value);
+    draftState.value = setHostBoardOrder(draftState.value, order);
+    errorBanner.value = null;
+
+    try {
+      await saveDraftState(draftState.value);
+    } catch (err) {
+      errorBanner.value = err instanceof Error ? err.message : String(err);
+    }
+    await runEvaluation();
+  }
+
+  function setReplayMode(mode: ReplayMode): void {
+    if (!replaySession.value) return;
+    replaySession.value = {
+      ...replaySession.value,
+      mode,
+    };
+  }
+
+  async function stepReplayOne(): Promise<void> {
+    if (!replaySession.value || !replaySession.value.active || !catalog.value) {
+      return;
+    }
+    const res = stepReplayOnePick(
+      replaySession.value,
+      draftState.value,
+      league.value,
+      catalog.value
+    );
+    replaySession.value = res.session;
+    draftState.value = res.draftState;
+
+    try {
+      await saveDraftState(draftState.value);
+    } catch (err) {
+      errorBanner.value = err instanceof Error ? err.message : String(err);
+    }
+    await runEvaluation();
+  }
+
+  async function jumpReplayToUser(): Promise<void> {
+    if (!replaySession.value || !replaySession.value.active || !catalog.value) {
+      return;
+    }
+    const res = jumpReplayToUserTurn(
+      replaySession.value,
+      draftState.value,
+      league.value,
+      catalog.value
+    );
+    replaySession.value = res.session;
+    draftState.value = res.draftState;
+
+    try {
+      await saveDraftState(draftState.value);
+    } catch (err) {
+      errorBanner.value = err instanceof Error ? err.message : String(err);
+    }
+    await runEvaluation();
+  }
+
+  async function takeActualReplayPick(): Promise<void> {
+    if (!replaySession.value || !actualUserPick.value) {
+      return;
+    }
+    await stepReplayOne();
+  }
+
+  function clearReplay(): void {
+    replaySession.value = null;
   }
 
   async function undoLast(): Promise<void> {
@@ -623,9 +1047,21 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
   function dispose(): void {
     isDisposed = true;
     evalRequestToken++;
+    if (sleeperPoller) {
+      sleeperPoller.stop();
+      sleeperPoller = null;
+    }
     if (unsubscribeStorage) {
       unsubscribeStorage();
       unsubscribeStorage = null;
+    }
+    if (
+      runtimeMessageListener &&
+      typeof chrome !== 'undefined' &&
+      chrome.runtime?.onMessage
+    ) {
+      chrome.runtime.onMessage.removeListener(runtimeMessageListener);
+      runtimeMessageListener = null;
     }
     if (pool) {
       pool.dispose();
@@ -652,6 +1088,16 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     simConfig,
     evaluation,
 
+    // Live adapters & replay state
+    sleeperStatus,
+    sleeperDraftId,
+    sleeperPicksObserved,
+    espnConnected,
+    espnLastSyncMs,
+    unmatchedNotices,
+    replaySession,
+    actualUserPick,
+
     // Computed
     draftedPlayerIds,
     availablePlayers,
@@ -671,6 +1117,16 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     markDrafted,
     undoLast,
     resetAll,
+    connectSleeper,
+    disconnectSleeper,
+    dismissUnmatched,
+    loadReplayRecap,
+    loadEspnHostRankings,
+    setReplayMode,
+    stepReplayOne,
+    jumpReplayToUser,
+    takeActualReplayPick,
+    clearReplay,
     dispose,
   };
 }

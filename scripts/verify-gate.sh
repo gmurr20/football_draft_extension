@@ -116,7 +116,7 @@ for js_file in dist.rglob("*.js"):
 print(f"  OK: dist/manifest.json valid (side_panel -> {side_panel_rel})")
 PY
 
-if [[ "$PHASE" == "phase1" || "$PHASE" == "phase2" || "$PHASE" == "phase3" ]]; then
+if [[ "$PHASE" == "phase1" || "$PHASE" == "phase2" || "$PHASE" == "phase3" || "$PHASE" == "phase4" || "$PHASE" == "phase5" ]]; then
   # Phase 1.1: Rust workspace unit & parity test suite
   echo "[Phase 1: 1/3] Running cargo test --workspace..."
   cargo test --workspace
@@ -135,7 +135,7 @@ if [[ "$PHASE" == "phase1" || "$PHASE" == "phase2" || "$PHASE" == "phase3" ]]; t
   python3 python-prep/verify_lp_parity.py
 fi
 
-if [[ "$PHASE" == "phase2" || "$PHASE" == "phase3" ]]; then
+if [[ "$PHASE" == "phase2" || "$PHASE" == "phase3" || "$PHASE" == "phase4" || "$PHASE" == "phase5" ]]; then
   # Phase 2.1: Build release WASM on stable Rust
   echo "[Phase 2: 1/4] Building release WASM (wasm-pack --target web --release)..."
   wasm-pack build crates/draft-sim-wasm --target web --release --out-dir ../../extension/src/wasm
@@ -200,7 +200,7 @@ print(
 PY
 fi
 
-if [[ "$PHASE" == "phase3" ]]; then
+if [[ "$PHASE" == "phase3" || "$PHASE" == "phase4" || "$PHASE" == "phase5" ]]; then
   # Phase 3.1: Full 16-round manual draft, persistence, catalog import & 3-card invariant check
   echo "[Phase 3: 1/2] Running Phase 3 manual draft, persistence & 3-card verification..."
   node scripts/test-phase3-manual-draft.mjs
@@ -236,6 +236,12 @@ print(
     f"and bundled default-catalog.json ({default_cat.stat().st_size // 1024} KiB) verified"
 )
 PY
+  echo "  OK: Side Panel HTML check completed"
+fi
+
+if [[ "$PHASE" == "phase4" || "$PHASE" == "phase5" ]]; then
+  echo "[Phase 4-5: 1/1] Running Sleeper, ESPN & Replay Playground verification (scripts/test-phase45-adapters-replay.mjs)..."
+  node scripts/test-phase45-adapters-replay.mjs
 fi
 
 echo "========================================================"

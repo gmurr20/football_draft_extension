@@ -8,6 +8,7 @@ import type {
   RosterSlots,
   SimConfig,
 } from '../../shared/generated';
+import type { AdapterConnectionStatus } from '../../adapters/types';
 
 export interface CatalogOption {
   id: string;
@@ -28,6 +29,10 @@ const props = withDefaults(
     catalogPlayers?: PlayerRecord[];
     catalogOptions?: CatalogOption[];
     activeCatalogId?: string;
+    sleeperStatus?: AdapterConnectionStatus;
+    sleeperDraftId?: string | null;
+    sleeperPicksObserved?: number;
+    espnConnected?: boolean;
   }>(),
   {
     open: false,
@@ -89,6 +94,10 @@ const props = withDefaults(
     catalogPlayers: () => [],
     catalogOptions: () => [],
     activeCatalogId: '',
+    sleeperStatus: 'disconnected',
+    sleeperDraftId: null,
+    sleeperPicksObserved: 0,
+    espnConnected: false,
   },
 );
 
@@ -100,6 +109,8 @@ const emit = defineEmits<{
   (e: 'update-sim-config', cfg: SimConfig): void;
   (e: 'select-catalog', id: string): void;
   (e: 'import-catalog', filename: string, rawText: string): void;
+  (e: 'connect-sleeper', draftIdOrUrl: string): void;
+  (e: 'disconnect-sleeper'): void;
 }>();
 
 const POS_LABELS = ['QB', 'RB', 'WR', 'TE', 'K', 'DST'] as const;
@@ -107,6 +118,36 @@ const POS_LABELS = ['QB', 'RB', 'WR', 'TE', 'K', 'DST'] as const;
 const activeTab = ref<SetupTab>('league');
 const uploadStatus = ref<string>('');
 const showSeatOverrides = ref(false);
+const sleeperInput = ref('');
+
+const isSleeperConnected = computed(
+  () => props.sleeperStatus !== 'disconnected' && props.sleeperStatus !== 'error'
+);
+
+const sleeperStatusLabel = computed(() => {
+  switch (props.sleeperStatus) {
+    case 'live':
+      return `Live · ${props.sleeperPicksObserved} picks`;
+    case 'connecting':
+      return 'Connecting…';
+    case 'pre_draft':
+      return 'Pre-Draft';
+    case 'paused':
+      return 'Paused';
+    case 'complete':
+      return 'Complete';
+    case 'error':
+      return 'Error';
+    default:
+      return 'Disconnected';
+  }
+});
+
+function submitSleeperConnect(): void {
+  const trimmed = sleeperInput.value.trim();
+  if (!trimmed) return;
+  emit('connect-sleeper', trimmed);
+}
 
 // Keeper add form state
 const keeperTeamSlot = ref(0);
@@ -469,6 +510,62 @@ onBeforeUnmount(() => {
 
         <!-- TAB 2: LEAGUE & SLOT -->
         <div v-else-if="activeTab === 'league'" class="tab-pane">
+          <div class="live-draft-card">
+            <div class="label-row">
+              <span class="field-label">Live Draft (Sleeper / ESPN)</span>
+              <span
+                class="status-pill"
+                :class="{
+                  'is-live': sleeperStatus === 'live',
+                  'is-warn': sleeperStatus === 'connecting' || sleeperStatus === 'pre_draft' || sleeperStatus === 'paused',
+                  'is-err': sleeperStatus === 'error',
+                }"
+              >
+                {{ sleeperStatusLabel }}
+              </span>
+            </div>
+
+            <div class="sleeper-row">
+              <input
+                v-model="sleeperInput"
+                type="text"
+                class="compact-input sleeper-input"
+                :placeholder="sleeperDraftId ? `Draft ${sleeperDraftId}` : 'Sleeper draft URL or ID...'"
+                aria-label="Sleeper draft URL or ID"
+                @keydown.enter.prevent="submitSleeperConnect"
+              />
+              <button
+                v-if="!isSleeperConnected"
+                type="button"
+                class="add-btn"
+                :disabled="!sleeperInput.trim()"
+                @click="submitSleeperConnect"
+              >
+                Connect
+              </button>
+              <button
+                v-else
+                type="button"
+                class="disconnect-btn"
+                @click="emit('disconnect-sleeper')"
+              >
+                Disconnect
+              </button>
+            </div>
+
+            <div class="espn-hint-row">
+              <span class="espn-dot" :class="{ active: espnConnected }" />
+              <span class="field-hint">
+                <template v-if="espnConnected">
+                  ESPN draft tab synced (read-only · zero cookies read).
+                </template>
+                <template v-else>
+                  ESPN: open a <code>fantasy.espn.com</code> draft tab to auto-sync picks &amp; board (read-only).
+                </template>
+              </span>
+            </div>
+          </div>
+
           <div class="field-group">
             <label class="field-label" for="preset-select">League Preset</label>
             <select
@@ -1504,5 +1601,91 @@ onBeforeUnmount(() => {
 .done-btn:hover {
   background: rgba(16, 185, 129, 0.3);
   color: #ecfdf5;
+}
+
+.live-draft-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: #131722;
+  border: 1px solid #262e42;
+}
+
+.status-pill {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.status-pill.is-live {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.status-pill.is-warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.status-pill.is-err {
+  background: rgba(251, 113, 133, 0.14);
+  color: #fb7185;
+  border-color: rgba(251, 113, 133, 0.35);
+}
+
+.sleeper-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sleeper-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.disconnect-btn {
+  appearance: none;
+  border: 1px solid rgba(251, 113, 133, 0.4);
+  background: rgba(251, 113, 133, 0.14);
+  color: #fda4af;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.disconnect-btn:hover {
+  background: rgba(251, 113, 133, 0.24);
+}
+
+.espn-hint-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.espn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #475569;
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
+.espn-dot.active {
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.7);
 }
 </style>
