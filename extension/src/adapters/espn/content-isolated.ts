@@ -272,7 +272,65 @@ export function startEspnIsolatedObserver(): () => void {
     });
   };
 
-  // Same-origin authenticated `mDraftDetail` poller (works even when ESPN changes React DOM class names)
+  // Same-origin authenticated `mDraftDetail` poller + `kona_player_info` name resolver
+  // (catches up all picks even when user joins mid-draft or is viewing the Players tab)
+  const ESPN_POS_ID_TO_LABEL: Record<number, string> = {
+    1: 'QB',
+    2: 'RB',
+    3: 'WR',
+    4: 'TE',
+    5: 'K',
+    16: 'DST',
+  };
+  const espnPlayerCache = new Map<number, { fullName: string; posLabel: string }>();
+
+  const resolveEspnPlayerNames = async (seasonId: number, playerIds: number[]): Promise<void> => {
+    const missing = playerIds.filter((id) => id !== 0 && !espnPlayerCache.has(id));
+    if (missing.length === 0) return;
+
+    // Fetch in batches of 150 so filterIds stays compact
+    for (let i = 0; i < missing.length; i += 150) {
+      const chunk = missing.slice(i, i + 150);
+      try {
+        const url = `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/${seasonId}/segments/0/leaguedefaults/3?view=kona_player_info`;
+        const resp = await fetch(url, {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            'x-fantasy-filter': JSON.stringify({
+              players: {
+                filterIds: { value: chunk },
+                limit: chunk.length,
+              },
+            }),
+          },
+        });
+        if (!resp.ok) continue;
+        const payload = (await resp.json()) as {
+          players?: Array<{
+            id?: number;
+            player?: {
+              id?: number;
+              fullName?: string;
+              defaultPositionId?: number;
+            };
+          }>;
+        };
+        for (const entry of payload.players ?? []) {
+          const pid = entry.id ?? entry.player?.id;
+          const fullName = entry.player?.fullName?.trim();
+          if (typeof pid === 'number' && fullName) {
+            const posLabel =
+              ESPN_POS_ID_TO_LABEL[entry.player?.defaultPositionId ?? -1] ?? '';
+            espnPlayerCache.set(pid, { fullName, posLabel });
+          }
+        }
+      } catch {
+        // Ignore transient lookup errors
+      }
+    }
+  };
+
   let lastApiPickCount = -1;
   let apiPollTimer: ReturnType<typeof setInterval> | null = null;
   const pollEspnDraftDetail = async () => {
@@ -302,17 +360,30 @@ export function startEspnIsolatedObserver(): () => void {
       if (!Array.isArray(picks) || picks.length === 0 || picks.length === lastApiPickCount) {
         return;
       }
+
+      const validPicks = picks.filter((p) => typeof p.playerId === 'number' && p.playerId !== 0);
+      if (validPicks.length === 0) return;
+
+      await resolveEspnPlayerNames(
+        context.seasonId,
+        validPicks.map((p) => p.playerId as number)
+      );
+
       lastApiPickCount = picks.length;
-      const apiRawPicks: RawEspnDomPick[] = picks
-        .filter((p) => typeof p.playerId === 'number' && p.playerId > 0)
-        .map((p) => ({
+      const apiRawPicks: RawEspnDomPick[] = validPicks.map((p) => {
+        const pid = p.playerId as number;
+        const info = espnPlayerCache.get(pid);
+        return {
           pickNo: p.overallPickNumber ?? null,
           round: p.roundId ?? null,
           teamSlot: typeof p.teamId === 'number' ? p.teamId - 1 : null,
-          playerName: '',
-          espnPlayerId: String(p.playerId),
+          playerName: info?.fullName ?? '',
+          posTeamText: info?.posLabel || undefined,
+          espnPlayerId: String(pid),
           isKeeper: Boolean(p.keeper),
-        }));
+        };
+      });
+
       if (apiRawPicks.length > 0) {
         sendRuntimeMessageSafe({
           type: 'ESPN_DRAFT_SNAPSHOT',
@@ -378,9 +449,11 @@ export function startEspnIsolatedObserver(): () => void {
   const handleRuntimeRequest = (msg: unknown) => {
     if (msg && typeof msg === 'object' && (msg as { type?: string }).type === 'REQUEST_ESPN_SNAPSHOT') {
       lastFingerprint = '';
+      lastApiPickCount = -1;
       emitSnapshot();
       if (context.leagueId && context.seasonId) {
         void fetchAndEmitLeagueSettings(context.leagueId, context.seasonId);
+        void pollEspnDraftDetail();
       }
     }
   };

@@ -571,6 +571,16 @@ export function useDraftCockpit(options: UseDraftCockpitOptions = {}) {
     espnLastSyncMs.value = snapshot.timestampMs || Date.now();
     platform.value = 'espn';
 
+    // When switching to a new live ESPN draft room, exit any Replay session and clear old picks
+    if (snapshot.draftId && draftState.value.draftId !== snapshot.draftId) {
+      replaySession.value = null;
+      draftState.value = {
+        ...draftState.value,
+        draftId: snapshot.draftId,
+        picks: [],
+      };
+    }
+
     const { events, unmatched } = normalizeEspnDomPicks(
       snapshot.draftId,
       snapshot.rawPicks ?? [],
